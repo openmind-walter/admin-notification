@@ -14,7 +14,7 @@ const loggerOptions: LoggerOptions = {
 				format.timestamp(),
 				format.ms(),
 				format.errors({ stack: true }),
-				nestWinstonModuleUtilities.format.nestLike('Nest Template', {
+				nestWinstonModuleUtilities.format.nestLike('Admin Notification', {
 					colors: true,
 					prettyPrint: true,
 				}),
@@ -30,7 +30,7 @@ const loggerOptions: LoggerOptions = {
 				format.timestamp(),
 				format.ms(),
 				format.errors({ stack: true }),
-				nestWinstonModuleUtilities.format.nestLike('Nest Template', {
+				nestWinstonModuleUtilities.format.nestLike('Admin Notification', {
 					prettyPrint: true,
 				}),
 			),
@@ -47,7 +47,7 @@ const loggerOptions: LoggerOptions = {
 				format.timestamp(),
 				format.ms(),
 				format.errors({ stack: true }),
-				nestWinstonModuleUtilities.format.nestLike('Nest Template', {
+				nestWinstonModuleUtilities.format.nestLike('Admin Notification', {
 					prettyPrint: true,
 				}),
 			),

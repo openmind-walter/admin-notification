@@ -1,16 +1,3 @@
-# NestJS Template
+# Admin Notification
 
-This is a simple Nest.js starter template with some common configured items.
-
-### Configured items
-
-- Prettier
-- EsLint
-- Commit-lint
-- Winston(logging)
-- Global exception filter
-- Helmet
-- Throttler
-- CORS with allowed origins
-- Swagger documentation
-- Husky(with commit lint and pretty quick)
+This project is made with the intention to provide notification based responses from things like database.
