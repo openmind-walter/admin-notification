@@ -1,9 +1,10 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
-import { filter, Subject } from 'rxjs'
 import { ConfigService } from '@nestjs/config'
+import { Client } from 'pg'
+import { filter, Subject } from 'rxjs'
+
 import { CHANNEL_TO_API_MAP } from '../shared/constants/notification.constant'
 import { Notification } from './models/notification.model'
-import { Client } from 'pg'
 
 @Injectable()
 export class NotificationService implements OnModuleInit {
