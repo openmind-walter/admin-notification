@@ -1,15 +1,23 @@
-import { Injectable, OnModuleInit } from '@nestjs/common'
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
+import { ConfigService } from '@nestjs/config'
+import axios from 'axios'
+import { Client } from 'pg'
 import { filter, Subject } from 'rxjs'
 
+import { IApiResponse } from '../shared/interfaces/api-response.interface'
 import SSEOnConnectionDto from './dto/sse-on-connection.dto'
 import { IBetTickerBet } from './interfaces/bet-ticker-bet.interface'
 import { IBetTickerFilterData } from './interfaces/bet-ticker-filter-data.interface'
 import { IBetsFilters } from './interfaces/bet-ticker-filters.interface'
 import { BetTickerResponseType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
-import { BET_TICKER_BETS_MOCK } from './mocks/bet-ticker-bets.mock'
 
 @Injectable()
 export class BetTickerService implements OnModuleInit {
+	/**
+	 * This is just a sample bet storage being used to store bet-ticker bets until the Redis implementation is in place
+	 */
+	betsData: IBetTickerBet[] = []
+
 	/**
 	 * This will hold the filter data that is applied from the frontend.
 	 * The key is the user's ID.
@@ -24,15 +32,45 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	private readonly dataToReturn$: Subject<{ data: IBetTickerResponseData }>
 
-	constructor() {
+	/**
+	 * This is the postgres client object
+	 * @private
+	 */
+	private client: Client
+
+	private logger: Logger
+
+	constructor(private readonly configService: ConfigService) {
+		this.logger = new Logger('BetTickerService')
 		this.dataToReturn$ = new Subject()
 	}
 
 	/**
 	 * This will load all currently available bets into Redis
 	 */
-	onModuleInit() {
+	async onModuleInit() {
 		// TODO	Implement the initial data load to redis here
+
+		// Connect to the database and listen for notification(s)
+		try {
+			this.client = new Client({
+				connectionString: this.configService.get<string>('DATABASE_URL'),
+			})
+			await this.client.connect()
+
+			this.client.on('notification', (notification) => {
+				this.logger.debug(`Notification Received: ${notification.payload}`)
+
+				if (notification.payload) {
+					// TODO do something with the payload
+				}
+			})
+
+			// Listen to all the database notification channels
+			await this.client.query(`LISTEN bet_ticker`)
+		} catch (err) {
+			this.logger.error(err)
+		}
 	}
 
 	/**
@@ -52,18 +90,35 @@ export class BetTickerService implements OnModuleInit {
 	onSSEConnection(userId: string) {
 		this.filterData.set(userId, null)
 
-		const filterData: IBetTickerFilterData = this.generateFilterData(BET_TICKER_BETS_MOCK)
+		this.getAllBets()
+			.then((betsResponse) => {
+				const bets = betsResponse.data.result
+				const filterData: IBetTickerFilterData = this.generateFilterData(bets)
 
-		setTimeout(() => {
-			this.dataToReturn$.next({
-				data: {
-					userId,
-					bets: [],
-					type: BetTickerResponseType.FILTERS,
-					filterData,
-				},
+				// TODO store the bets into redis here
+				this.betsData = bets
+
+				setTimeout(() => {
+					this.dataToReturn$.next({
+						data: {
+							userId,
+							bets: [],
+							type: BetTickerResponseType.FILTERS,
+							filterData,
+						},
+					})
+				}, 1000)
 			})
-		}, 1000)
+			.catch((err) => {
+				this.logger.error(err)
+			})
+	}
+
+	/**
+	 * Get bets from the internal API
+	 */
+	async getAllBets() {
+		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bets`)
 	}
 
 	/**
@@ -103,7 +158,7 @@ export class BetTickerService implements OnModuleInit {
 		this.filterData.set(userId, filters)
 
 		// TODO get whole data from Redis instead of using the mock data
-		const filteredData = BET_TICKER_BETS_MOCK.filter(
+		const filteredData = this.betsData.filter(
 			(data) =>
 				data.USER_IDS.includes(userId) &&
 				data.SPORT_NAME === filters.sportName &&

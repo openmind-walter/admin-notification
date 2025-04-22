@@ -1,11 +1,11 @@
 -- Description: This file contains the SQL queries to create the notifications table and the necessary functions and triggers to notify new notifications.
-CREATE DATABASE admin_notifications;
+-- CREATE DATABASE admin_notifications;
 
 -- Create a table to store notifications
 CREATE TABLE notifications (
     id SERIAL PRIMARY KEY,
-    user_id INT NOT NULL,
     payload TEXT NOT NULL,
+    user_id INT NOT NULL,
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 

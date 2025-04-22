@@ -15,7 +15,7 @@ export class NotificationService implements OnModuleInit {
 	private readonly notification$: Subject<{ data: Notification }>
 
 	constructor(private readonly configService: ConfigService) {
-		this.logger = new Logger('AppService')
+		this.logger = new Logger('NotificationService')
 		this.notification$ = new Subject()
 	}
 
@@ -50,7 +50,11 @@ export class NotificationService implements OnModuleInit {
 			})
 
 			// Listen to all the database notification channels
-			await this.client.query(`LISTEN bet-ticker`)
+			await this.client.query(
+				Object.keys(CHANNEL_TO_API_MAP)
+					.map((channel) => `LISTEN ${channel}`)
+					.join(';'),
+			)
 		} catch (err) {
 			this.logger.error(err)
 		}
