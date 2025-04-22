@@ -8,7 +8,7 @@ import unusedImports from 'eslint-plugin-unused-imports'
 
 export default tsEslint.config(
 	{
-		ignores: ['eslint.config.mjs'],
+		ignores: ['eslint.config.mjs', './src/shared/middlewares/forward.middleware.ts'],
 	},
 	eslint.configs.recommended,
 	...tsEslint.configs.recommendedTypeChecked,
@@ -33,6 +33,7 @@ export default tsEslint.config(
 			'unused-imports': unusedImports,
 		},
 		rules: {
+			'no-console': 'warn',
 			'@typescript-eslint/no-explicit-any': 'off',
 			'@typescript-eslint/no-floating-promises': 'warn',
 			'@typescript-eslint/no-unsafe-argument': 'warn',

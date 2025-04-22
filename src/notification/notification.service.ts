@@ -50,11 +50,7 @@ export class NotificationService implements OnModuleInit {
 			})
 
 			// Listen to all the database notification channels
-			await this.client.query(
-				Object.keys(CHANNEL_TO_API_MAP)
-					.map((channel) => `LISTEN ${channel}`)
-					.join(';'),
-			)
+			await this.client.query(`LISTEN bet-ticker`)
 		} catch (err) {
 			this.logger.error(err)
 		}

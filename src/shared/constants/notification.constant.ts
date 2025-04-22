@@ -7,4 +7,8 @@ export const CHANNEL_TO_API_MAP: Record<string, { method: 'POST' | 'GET'; url: s
 		method: 'GET',
 		url: 'https://api.example.com/navigation_management',
 	},
+	bet_ticker: {
+		method: 'GET',
+		url: 'https://api.example.com/navigation_management',
+	},
 }
