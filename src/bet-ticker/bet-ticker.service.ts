@@ -1,4 +1,5 @@
-import { Injectable, Logger, OnModuleInit } from '@nestjs/common'
+import { Cache, CACHE_MANAGER } from '@nestjs/cache-manager'
+import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
 import { Client } from 'pg'
@@ -13,11 +14,6 @@ import { BetTickerResponseType, IBetTickerResponseData } from './interfaces/bet-
 
 @Injectable()
 export class BetTickerService implements OnModuleInit {
-	/**
-	 * This is just a sample bet storage being used to store bet-ticker bets until the Redis implementation is in place
-	 */
-	betsData: IBetTickerBet[] = []
-
 	/**
 	 * This will hold the filter data that is applied from the frontend.
 	 * The key is the user's ID.
@@ -40,7 +36,10 @@ export class BetTickerService implements OnModuleInit {
 
 	private logger: Logger
 
-	constructor(private readonly configService: ConfigService) {
+	constructor(
+		@Inject(CACHE_MANAGER) private cacheManager: Cache,
+		private readonly configService: ConfigService,
+	) {
 		this.logger = new Logger('BetTickerService')
 		this.dataToReturn$ = new Subject()
 	}
@@ -49,7 +48,16 @@ export class BetTickerService implements OnModuleInit {
 	 * This will load all currently available bets into Redis
 	 */
 	async onModuleInit() {
-		// TODO	Implement the initial data load to redis here
+		// Load the initial data to redis
+		this.getAllBets()
+			.then(async (betsResponse) => {
+				const bets = betsResponse.data.result
+
+				await this.cacheManager.set('bet_ticker', bets)
+			})
+			.catch((err) => {
+				this.logger.error(err)
+			})
 
 		// Connect to the database and listen for notification(s)
 		try {
@@ -90,13 +98,10 @@ export class BetTickerService implements OnModuleInit {
 	onSSEConnection(userId: string) {
 		this.filterData.set(userId, null)
 
-		this.getAllBets()
-			.then((betsResponse) => {
-				const bets = betsResponse.data.result
+		this.cacheManager
+			.get<IBetTickerBet[]>('bet_ticker')
+			.then((bets) => {
 				const filterData: IBetTickerFilterData = this.generateFilterData(bets)
-
-				// TODO store the bets into redis here
-				this.betsData = bets
 
 				setTimeout(() => {
 					this.dataToReturn$.next({
@@ -154,11 +159,11 @@ export class BetTickerService implements OnModuleInit {
 	 * @param userId
 	 * @param filters
 	 */
-	updateFilters(userId: string, filters: IBetsFilters) {
+	async updateFilters(userId: string, filters: IBetsFilters) {
 		this.filterData.set(userId, filters)
 
-		// TODO get whole data from Redis instead of using the mock data
-		const filteredData = this.betsData.filter(
+		const bets = await this.cacheManager.get<IBetTickerBet[]>('bet_ticker')
+		const filteredData = bets.filter(
 			(data) =>
 				data.USER_IDS.includes(userId) &&
 				data.SPORT_NAME === filters.sportName &&

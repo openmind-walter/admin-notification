@@ -24,7 +24,7 @@ export class BetTickerController {
 	 * @param sseFiltersUpdateDto
 	 */
 	@Get('filters/:userId')
-	updateFilter(@Param('userId') userId: string, @Query() sseFiltersUpdateDto: SseFiltersUpdateDto): string {
+	updateFilter(@Param('userId') userId: string, @Query() sseFiltersUpdateDto: SseFiltersUpdateDto) {
 		return this.betTickerService.updateFilters(userId, sseFiltersUpdateDto)
 	}
 }
