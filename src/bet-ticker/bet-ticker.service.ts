@@ -5,17 +5,19 @@ import axios from 'axios'
 import { Client } from 'pg'
 import { filter, Subject } from 'rxjs'
 
+import { BET_TICKER_NOTIFICATION_KEY_NAME, BET_TICKER_REDIS_KEY_NAME } from '../shared/constants/bet-ticker.constant'
 import { IApiResponse } from '../shared/interfaces/api-response.interface'
 import SSEOnConnectionDto from './dto/sse-on-connection.dto'
 import { IBetTickerBet } from './interfaces/bet-ticker-bet.interface'
+import { BetTickerDatabaseNotificationStatus, IBetTickerDatabaseNotification } from './interfaces/bet-ticker-database-notification.interface'
 import { IBetTickerFilterData } from './interfaces/bet-ticker-filter-data.interface'
 import { IBetsFilters } from './interfaces/bet-ticker-filters.interface'
-import { BetTickerResponseType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
+import { BetTickerResponseType, ChangeType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
 
 @Injectable()
 export class BetTickerService implements OnModuleInit {
 	/**
-	 * This will hold the filter data that is applied from the frontend.
+	 * This will hold the filter data applied from the frontend.
 	 * The key is the user's ID.
 	 * The values is a Record object with filter type as key and filter value as value.
 	 */
@@ -49,36 +51,42 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	async onModuleInit() {
 		// Load the initial data to redis
-		this.getAllBets()
-			.then(async (betsResponse) => {
-				const bets = betsResponse.data.result
-
-				await this.cacheManager.set('bet_ticker', bets)
-			})
-			.catch((err) => {
-				this.logger.error(err)
-			})
+		const betsResponse = await this.getAllBets()
+		const bets = betsResponse.data.result
+		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, bets)
 
 		// Connect to the database and listen for notification(s)
-		try {
-			this.client = new Client({
-				connectionString: this.configService.get<string>('DATABASE_URL'),
-			})
-			await this.client.connect()
+		this.client = new Client({
+			connectionString: this.configService.get<string>('DATABASE_URL'),
+		})
+		await this.client.connect()
 
-			this.client.on('notification', (notification) => {
-				this.logger.debug(`Notification Received: ${notification.payload}`)
+		this.client.on('notification', (notification) => {
+			this.logger.debug(`Notification Payload: ${notification.payload}`)
 
-				if (notification.payload) {
-					// TODO do something with the payload
-				}
-			})
+			if (notification.payload) {
+				const payload = JSON.parse(notification.payload) as IBetTickerDatabaseNotification
 
-			// Listen to all the database notification channels
-			await this.client.query(`LISTEN bet_ticker`)
-		} catch (err) {
-			this.logger.error(err)
-		}
+				// Get a bet-ticker bet based on the bet ID sent in the notification. Then add it to Redis.
+				this.getBetById(payload.INTERNAL_BET_ID.toString())
+					.then(async (response) => {
+						const bet = response.data.result
+						if (payload.STATUS === BetTickerDatabaseNotificationStatus.PENDING) {
+							await this.addToRedis(bet)
+							this.sendToConcernedUser(bet)
+						} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED) {
+							await this.removeFromRedis(bet.INTERNAL_BET_ID.toString())
+							this.removeFromConcernedUser(bet)
+						}
+					})
+					.catch((err) => {
+						this.logger.error(err)
+					})
+			}
+		})
+
+		// Listen to all the database notification channels
+		await this.client.query(`LISTEN ${BET_TICKER_NOTIFICATION_KEY_NAME}`)
 	}
 
 	/**
@@ -92,14 +100,46 @@ export class BetTickerService implements OnModuleInit {
 	}
 
 	/**
-	 * Initiate the filterData variable with empty object using the userID provided.
+	 * Update the filter data of the specified userId
+	 * @param userId
+	 * @param filters
+	 */
+	async updateFilters(userId: string, filters: IBetsFilters) {
+		this.filterData.set(userId, filters)
+
+		const bets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+		const filteredBets = bets.filter(
+			(bet) =>
+				bet.USER_IDS.includes(userId) &&
+				bet.SPORT_NAME === filters.sportName &&
+				bet.LEAGUE_NAME === filters.leagueName &&
+				bet.EVENT_NAME === filters.eventName &&
+				bet.MARKET_NAME === filters.marketName &&
+				bet.BET_STATUS === filters.betStatus,
+		)
+
+		this.dataToReturn$.next({
+			data: {
+				userId,
+				responseType: BetTickerResponseType.BETS,
+				bets: filteredBets,
+				filterData: null,
+				changeType: ChangeType.ADD,
+			},
+		})
+
+		return 'Filter applied successfully'
+	}
+
+	/**
+	 * Initiate the filterData variable with an empty object using the userID provided.
 	 * @param userId
 	 */
-	onSSEConnection(userId: string) {
+	private onSSEConnection(userId: string) {
 		this.filterData.set(userId, null)
 
 		this.cacheManager
-			.get<IBetTickerBet[]>('bet_ticker')
+			.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 			.then((bets) => {
 				const filterData: IBetTickerFilterData = this.generateFilterData(bets)
 
@@ -108,8 +148,9 @@ export class BetTickerService implements OnModuleInit {
 						data: {
 							userId,
 							bets: [],
-							type: BetTickerResponseType.FILTERS,
+							responseType: BetTickerResponseType.FILTERS,
 							filterData,
+							changeType: ChangeType.ADD,
 						},
 					})
 				}, 1000)
@@ -120,17 +161,10 @@ export class BetTickerService implements OnModuleInit {
 	}
 
 	/**
-	 * Get bets from the internal API
-	 */
-	async getAllBets() {
-		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bets`)
-	}
-
-	/**
 	 * Generate filter data by fetching unique values for all
 	 * @param bets
 	 */
-	generateFilterData(bets: IBetTickerBet[]): IBetTickerFilterData {
+	private generateFilterData(bets: IBetTickerBet[]): IBetTickerFilterData {
 		const sportNames = new Set<string>()
 		const leagueNames = new Set<string>()
 		const eventNames = new Set<string>()
@@ -155,33 +189,107 @@ export class BetTickerService implements OnModuleInit {
 	}
 
 	/**
-	 * Update the filter data of the specified userId
-	 * @param userId
-	 * @param filters
+	 * Get bets from the internal API
 	 */
-	async updateFilters(userId: string, filters: IBetsFilters) {
-		this.filterData.set(userId, filters)
+	private async getAllBets() {
+		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bets`)
+	}
 
-		const bets = await this.cacheManager.get<IBetTickerBet[]>('bet_ticker')
-		const filteredData = bets.filter(
-			(data) =>
-				data.USER_IDS.includes(userId) &&
-				data.SPORT_NAME === filters.sportName &&
-				data.LEAGUE_NAME === filters.leagueName &&
-				data.EVENT_NAME === filters.eventName &&
-				data.MARKET_NAME === filters.marketName &&
-				data.BET_STATUS === filters.betStatus,
-		)
+	/**
+	 * Get bets from the internal API
+	 */
+	private async getBetById(betId: number | string) {
+		return axios.get<IApiResponse<IBetTickerBet>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bet/${betId}`)
+	}
 
-		this.dataToReturn$.next({
-			data: {
-				userId,
-				type: BetTickerResponseType.BETS,
-				bets: filteredData,
-				filterData: null,
-			},
+	/**
+	 * Adds a bet to the Redis cache under the BET_TICKER_KEY_NAME key.
+	 *
+	 * @param {IBetTickerBet} bet - The bet object to be added to the Redis cache.
+	 * @return {Promise<void>} This method does not return a value.
+	 */
+	private async addToRedis(bet: IBetTickerBet): Promise<void> {
+		const existingBets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+
+		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, [...existingBets, bet])
+	}
+
+	/**
+	 * Sends the provided bet information to the concerned user based on the applied filters.
+	 *
+	 * @param {IBetTickerBet} bet - The bet object containing information such as user IDs, sport name, league name, event name, market name, and bet status.
+	 * @return {void} This method does not return a value but emits the filtered bet data to the dataToReturn$ observable.
+	 */
+	private sendToConcernedUser(bet: IBetTickerBet): void {
+		this.filterData.forEach((filters, userId) => {
+			if (
+				bet.USER_IDS.includes(userId) &&
+				bet.SPORT_NAME === filters.sportName &&
+				bet.LEAGUE_NAME === filters.leagueName &&
+				bet.EVENT_NAME === filters.eventName &&
+				bet.MARKET_NAME === filters.marketName &&
+				bet.BET_STATUS === filters.betStatus
+			) {
+				this.cacheManager
+					.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+					.then((bets) => {
+						this.dataToReturn$.next({
+							data: {
+								userId,
+								bets: [bet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData(bets),
+								changeType: ChangeType.ADD,
+							},
+						})
+					})
+					.catch((err) => this.logger.error(err))
+			}
 		})
+	}
 
-		return 'Filter applied successfully'
+	/**
+	 * Removes a bet from the users' filtered data based on their filters.
+	 * @param betId bet ID of the bet to be removed
+	 * @return {Promise<void>} This method does not return a value.
+	 */
+	private async removeFromRedis(betId: string): Promise<void> {
+		const existingBets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+
+		const updatedBets = existingBets.filter((bet) => bet.INTERNAL_BET_ID.toString() !== betId)
+		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, updatedBets)
+	}
+
+	/**
+	 * Removes a bet from the users' filtered data based on their filters.
+	 * @param bet The bet to be removed
+	 */
+	private removeFromConcernedUser(bet: IBetTickerBet) {
+		this.filterData.forEach((filters, userId) => {
+			if (
+				filters &&
+				bet.USER_IDS.includes(userId) &&
+				bet.SPORT_NAME === filters.sportName &&
+				bet.LEAGUE_NAME === filters.leagueName &&
+				bet.EVENT_NAME === filters.eventName &&
+				bet.MARKET_NAME === filters.marketName &&
+				bet.BET_STATUS === filters.betStatus
+			) {
+				this.cacheManager
+					.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+					.then((bets) => {
+						this.dataToReturn$.next({
+							data: {
+								userId,
+								bets: [bet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData(bets),
+								changeType: ChangeType.REMOVE,
+							},
+						})
+					})
+					.catch((err) => this.logger.error(err))
+			}
+		})
 	}
 }
