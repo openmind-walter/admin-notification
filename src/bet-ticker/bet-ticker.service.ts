@@ -181,9 +181,18 @@ export class BetTickerService implements OnModuleInit {
 
 		return {
 			sportNames: Array.from(sportNames),
-			leagueNames: Array.from(leagueNames),
-			eventNames: Array.from(eventNames),
-			marketNames: Array.from(marketNames),
+			leagueNames: Array.from(leagueNames).map((leagueName) => ({
+				name: leagueName,
+				sportName: bets.find((bet) => bet.LEAGUE_NAME === leagueName).SPORT_NAME ?? '',
+			})),
+			eventNames: Array.from(eventNames).map((eventName) => ({
+				name: eventName,
+				leagueName: bets.find((bet) => bet.EVENT_NAME === eventName).LEAGUE_NAME ?? '',
+			})),
+			marketNames: Array.from(marketNames).map((marketName) => ({
+				name: marketName,
+				eventName: bets.find((bet) => bet.MARKET_NAME === marketName).EVENT_NAME ?? '',
+			})),
 			betStatuses: Array.from(betStatuses),
 		}
 	}

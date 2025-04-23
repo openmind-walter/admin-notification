@@ -1,12 +1,22 @@
 export interface IBetTickerFilterData {
 	sportNames: string[]
-	leagueNames: string[]
-	eventNames: string[]
-	marketNames: string[]
+	leagueNames: IBetTickerFilterDataLeagueName[]
+	eventNames: IBetTickerFilterDataEventName[]
+	marketNames: IBetTickerFilterDataMarketName[]
 	betStatuses: string[]
 }
 
-export enum BetStatus {
-	MATCHED = 'MATCHED',
-	UNMATCHED = 'UNMATCHED',
+export interface IBetTickerFilterDataLeagueName {
+	name: string
+	sportName: string
+}
+
+export interface IBetTickerFilterDataEventName {
+	name: string
+	leagueName: string
+}
+
+export interface IBetTickerFilterDataMarketName {
+	name: string
+	eventName: string
 }
