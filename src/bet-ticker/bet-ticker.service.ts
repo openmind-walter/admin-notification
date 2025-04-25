@@ -231,6 +231,7 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	private sendToConcernedUser(bet: IBetTickerBet): void {
 		this.filterData.forEach((filters, userId) => {
+			console.log('this is coming data userID' + userId)
 			if (
 				bet.USER_IDS.includes(userId) &&
 				bet.SPORT_NAME === filters.sportName &&

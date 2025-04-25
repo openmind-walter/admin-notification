@@ -25,7 +25,7 @@ async function bootstrap() {
 
 	// Enable CORS from allowed origins listed in .env
 	app.enableCors({
-		origin: configService.get('CORS_ALLOWED_ORIGINS') ? configService.get<string>('CORS_ALLOWED_ORIGINS').split(',') : false,
+		origin: configService.get('ALLOWED_ORIGINS') ? configService.get<string>('ALLOWED_ORIGINS').split(',') : false,
 	})
 
 	// Add an 'api' prefix to all controller routes
@@ -56,7 +56,7 @@ async function bootstrap() {
 	SwaggerModule.setup('docs', app, documentFactory)
 
 	// Start the server
-	await app.listen(configService.get('APP_PORT') ?? 3000, () => {
+	await app.listen(configService.get('SERVER_PORT') ?? 3000, () => {
 		app.getUrl()
 			.then((url) => logger.verbose(`Application running at ${url}`))
 			.catch((err) => logger.error(err))
