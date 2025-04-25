@@ -27,13 +27,13 @@ COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 
+# Use a non-root user to run the application for better security
+USER node
+
 # Create the necessary directories for logs and set permissions
 RUN mkdir -p /app/logs/combined /app/logs/error && \
     chmod -R 755 /app/logs && \
     chown -R node:node /app/logs
-
-# Use a non-root user to run the application for better security
-USER node
 
 # Expose the port the application runs on
 EXPOSE 3000
