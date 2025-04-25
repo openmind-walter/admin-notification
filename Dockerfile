@@ -26,6 +26,11 @@ WORKDIR /app
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
+# Create the logs directory and set permissions
+RUN mkdir -p /app/logs && chown -R node:node /app/logs
+
+# Use a non-root user to run the application for better security
+USER node
 
 # Expose the port the application runs on
 EXPOSE 3000
