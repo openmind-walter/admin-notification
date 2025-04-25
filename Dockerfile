@@ -28,7 +28,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 
 # Use a non-root user to run the application for better security
-USER node
+#USER node
 
 # Create the necessary directories for logs and set permissions
 RUN mkdir -p /app/logs/combined /app/logs/error && \
