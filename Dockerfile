@@ -28,6 +28,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/package.json ./package.json
 
 # Create the logs directory and subdirectories, then set permissions
+RUN mkdir -p /app/logs/error && chown -R node:node /app/logs
+# Create the logs directory and subdirectories, then set permissions
 RUN mkdir -p /app/logs/combined && chmod -R 755 /app/logs
 
 # Use a non-root user to run the application for better security
