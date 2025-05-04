@@ -255,14 +255,14 @@ export class BetTickerService implements OnModuleInit {
 	 * Get bets from the internal API
 	 */
 	private async getAllBets() {
-		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bets`)
+		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/betticker/bets`)
 	}
 
 	/**this is enters update filter data
 	 * Get bets from the internal API
 	 */
 	private async getBetById(betId: number | string) {
-		return axios.get<IApiResponse<IBetTickerBet>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bet/${betId}`)
+		return axios.get<IApiResponse<IBetTickerBet>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/betticker/bet/${betId}`)
 	}
 
 	/**
