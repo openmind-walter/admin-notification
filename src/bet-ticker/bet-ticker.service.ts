@@ -10,7 +10,12 @@ import { IApiResponse } from '../shared/interfaces/api-response.interface'
 import SSEOnConnectionDto from './dto/sse-on-connection.dto'
 import { IBetTickerBet } from './interfaces/bet-ticker-bet.interface'
 import { BetTickerDatabaseNotificationStatus, IBetTickerDatabaseNotification } from './interfaces/bet-ticker-database-notification.interface'
-import { IBetTickerFilterData } from './interfaces/bet-ticker-filter-data.interface'
+import {
+	IBetTickerFilterData,
+	IBetTickerFilterDataEventName,
+	IBetTickerFilterDataLeagueName,
+	IBetTickerFilterDataMarketName,
+} from './interfaces/bet-ticker-filter-data.interface'
 import { IBetsFilters } from './interfaces/bet-ticker-filters.interface'
 import { BetTickerResponseType, ChangeType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
 
@@ -28,7 +33,7 @@ export class BetTickerService implements OnModuleInit {
 	 * based on the filter data.
 	 * @private
 	 */
-	private readonly dataToReturn$: Subject<{ data: IBetTickerResponseData }>
+	private readonly dataToReturn$ = new Subject<{ data: IBetTickerResponseData }>()
 
 	/**
 	 * This is the postgres client object
@@ -75,7 +80,7 @@ export class BetTickerService implements OnModuleInit {
 							await this.addToRedis(bet)
 							this.sendToConcernedUser(bet)
 						} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED) {
-							await this.removeFromRedis(bet.INTERNAL_BET_ID.toString())
+							await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
 							this.removeFromConcernedUser(bet)
 						}
 					})
@@ -106,12 +111,30 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	async updateFilters(userId: string, filters: IBetsFilters) {
 		this.filterData.set(userId, filters)
+		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+		const flattenBets = (input: any[]): IBetTickerBet[] => {
+			const result: IBetTickerBet[] = []
+			input.forEach((item) => {
+				if (Array.isArray(item)) {
+					result.push(...flattenBets(item))
+				} else {
+					result.push(item)
+				}
+			})
+			return result
+		}
 
-		const bets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-		const filteredBets = bets.filter((bet) => {
+		const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw)))
+
+		const filteredBets = flatBets.filter((bet) => {
+			const userIds =
+				bet.USER_IDS?.replace(/[{}]/g, '')
+					.split(',')
+					.map((id) => id.trim()) || []
+
 			if (filters.betStatus === 'ALL') {
 				return (
-					bet.USER_IDS.includes(userId) &&
+					userIds.includes(userId) &&
 					bet.SPORT_NAME === filters.sportName &&
 					bet.LEAGUE_NAME === filters.leagueName &&
 					bet.EVENT_NAME === filters.eventName &&
@@ -119,7 +142,7 @@ export class BetTickerService implements OnModuleInit {
 				)
 			} else {
 				return (
-					bet.USER_IDS.includes(userId) &&
+					userIds.includes(userId) &&
 					bet.SPORT_NAME === filters.sportName &&
 					bet.LEAGUE_NAME === filters.leagueName &&
 					bet.EVENT_NAME === filters.eventName &&
@@ -148,12 +171,10 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	private onSSEConnection(userId: string) {
 		this.filterData.set(userId, null)
-
 		this.cacheManager
 			.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 			.then((bets) => {
-				const filterData: IBetTickerFilterData = this.generateFilterData(bets)
-
+				const filterData: IBetTickerFilterData = this.generateFilterData(JSON.parse(JSON.stringify(bets)))
 				setTimeout(() => {
 					this.dataToReturn$.next({
 						data: {
@@ -177,33 +198,55 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	private generateFilterData(bets: IBetTickerBet[]): IBetTickerFilterData {
 		const sportNames = new Set<string>()
-		const leagueNames = new Set<string>()
-		const eventNames = new Set<string>()
-		const marketNames = new Set<string>()
 		const betStatuses = new Set<string>()
+		const market: IBetTickerFilterDataMarketName[] = []
+		const event: IBetTickerFilterDataEventName[] = []
+		const league: IBetTickerFilterDataLeagueName[] = []
+		const seen = new Set<string>()
+
+		const processBet = (bet: IBetTickerBet) => {
+			sportNames.add(bet.SPORT_NAME)
+			betStatuses.add(bet.BET_STATUS)
+
+			const eventName = bet.EVENT_NAME
+			const marketName = bet.MARKET_NAME
+			const marketuniqueKey = `${eventName}::${marketName}`
+
+			const leagueName = bet.LEAGUE_NAME
+			const sportName = bet.SPORT_NAME
+			const leagueuniqueKey = `${leagueName}::${sportName}`
+
+			const eventuniqueKey = `${eventName}::${leagueName}`
+
+			if (!seen.has(marketuniqueKey)) {
+				seen.add(marketuniqueKey)
+				market.push({ name: marketName, eventName })
+			}
+
+			if (!seen.has(leagueuniqueKey)) {
+				seen.add(leagueuniqueKey)
+				league.push({ name: leagueName, sportName })
+			}
+
+			if (!seen.has(eventuniqueKey)) {
+				seen.add(eventuniqueKey)
+				event.push({ name: eventName, leagueName })
+			}
+		}
 
 		bets.forEach((bet) => {
-			sportNames.add(bet.SPORT_NAME)
-			leagueNames.add(bet.LEAGUE_NAME)
-			eventNames.add(bet.EVENT_NAME)
-			marketNames.add(bet.MARKET_NAME)
-			betStatuses.add(bet.BET_STATUS)
+			if (Array.isArray(bet)) {
+				bet.forEach(processBet)
+			} else {
+				processBet(bet)
+			}
 		})
 
 		return {
 			sportNames: Array.from(sportNames),
-			leagueNames: Array.from(leagueNames).map((leagueName) => ({
-				name: leagueName,
-				sportName: bets.find((bet) => bet.LEAGUE_NAME === leagueName).SPORT_NAME ?? '',
-			})),
-			eventNames: Array.from(eventNames).map((eventName) => ({
-				name: eventName,
-				leagueName: bets.find((bet) => bet.EVENT_NAME === eventName).LEAGUE_NAME ?? '',
-			})),
-			marketNames: Array.from(marketNames).map((marketName) => ({
-				name: marketName,
-				eventName: bets.find((bet) => bet.MARKET_NAME === marketName).EVENT_NAME ?? '',
-			})),
+			leagueNames: league,
+			eventNames: event,
+			marketNames: market,
 			betStatuses: Array.from(betStatuses),
 		}
 	}
@@ -215,7 +258,7 @@ export class BetTickerService implements OnModuleInit {
 		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('INTERNAL_API_URL')}/v1/api/betticker/bets`)
 	}
 
-	/**
+	/**this is enters update filter data
 	 * Get bets from the internal API
 	 */
 	private async getBetById(betId: number | string) {
@@ -230,7 +273,6 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	private async addToRedis(bet: IBetTickerBet): Promise<void> {
 		const existingBets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-
 		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, [...existingBets, bet])
 	}
 
@@ -241,56 +283,62 @@ export class BetTickerService implements OnModuleInit {
 	 * @return {void} This method does not return a value but emits the filtered bet data to the dataToReturn$ observable.
 	 */
 	private sendToConcernedUser(bet: IBetTickerBet): void {
-		this.filterData.forEach((filters, userId) => {
-			console.log('this is coming data userID' + userId)
-			if (filters.betStatus === 'ALL') {
-				if (
-					bet.USER_IDS.includes(userId) &&
-					bet.SPORT_NAME === filters.sportName &&
-					bet.LEAGUE_NAME === filters.leagueName &&
-					bet.EVENT_NAME === filters.eventName &&
-					bet.MARKET_NAME === filters.marketName
-				) {
-					this.cacheManager
-						.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-						.then((bets) => {
-							this.dataToReturn$.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(bets),
-									changeType: ChangeType.ADD,
-								},
-							})
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+		JSON.parse(JSON.stringify(bet)).forEach((bet: IBetTickerBet) => {
+			this.filterData.forEach((filters, userId) => {
+				const userIds =
+					bet.USER_IDS?.replace(/[{}]/g, '')
+						.split(',')
+						.map((id) => id.trim()) || []
+				if (filters.betStatus === 'ALL') {
+					if (
+						userIds.includes(userId) &&
+						bet.SPORT_NAME === filters.sportName &&
+						bet.LEAGUE_NAME === filters.leagueName &&
+						bet.EVENT_NAME === filters.eventName &&
+						bet.MARKET_NAME === filters.marketName
+					) {
+						this.dataToReturn$.next({
+							data: {
+								userId,
+								bets: [bet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+								changeType: ChangeType.ADD,
+							},
 						})
-						.catch((err) => this.logger.error(err))
-				}
-			} else {
-				if (
-					bet.USER_IDS.includes(userId) &&
-					bet.SPORT_NAME === filters.sportName &&
-					bet.LEAGUE_NAME === filters.leagueName &&
-					bet.EVENT_NAME === filters.eventName &&
-					bet.MARKET_NAME === filters.marketName &&
-					bet.BET_STATUS === filters.betStatus
-				) {
-					this.cacheManager
-						.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-						.then((bets) => {
-							this.dataToReturn$.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(bets),
-									changeType: ChangeType.ADD,
-								},
-							})
+					}
+				} else {
+					if (
+						userIds.includes(userId) &&
+						bet.SPORT_NAME.trim() === filters.sportName.trim() &&
+						bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
+						bet.EVENT_NAME.trim() === filters.eventName.trim() &&
+						bet.MARKET_NAME.trim() === filters.marketName.trim() &&
+						bet.BET_STATUS.trim() === filters.betStatus.trim()
+					) {
+						this.dataToReturn$.next({
+							data: {
+								userId,
+								bets: [bet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+								changeType: ChangeType.ADD,
+							},
 						})
-						.catch((err) => this.logger.error(err))
+					} else {
+						this.dataToReturn$.next({
+							data: {
+								userId,
+								bets: [],
+								responseType: BetTickerResponseType.FILTERS,
+								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+								changeType: ChangeType.ADD,
+							},
+						})
+					}
 				}
-			}
+			})
 		})
 	}
 
@@ -321,20 +369,15 @@ export class BetTickerService implements OnModuleInit {
 					bet.EVENT_NAME === filters.eventName &&
 					bet.MARKET_NAME === filters.marketName
 				) {
-					this.cacheManager
-						.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-						.then((bets) => {
-							this.dataToReturn$.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(bets),
-									changeType: ChangeType.REMOVE,
-								},
-							})
-						})
-						.catch((err) => this.logger.error(err))
+					this.dataToReturn$.next({
+						data: {
+							userId,
+							bets: [bet],
+							responseType: BetTickerResponseType.BOTH,
+							filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+							changeType: ChangeType.REMOVE,
+						},
+					})
 				}
 			} else {
 				if (
@@ -346,20 +389,15 @@ export class BetTickerService implements OnModuleInit {
 					bet.MARKET_NAME === filters.marketName &&
 					bet.BET_STATUS === filters.betStatus
 				) {
-					this.cacheManager
-						.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-						.then((bets) => {
-							this.dataToReturn$.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(bets),
-									changeType: ChangeType.REMOVE,
-								},
-							})
-						})
-						.catch((err) => this.logger.error(err))
+					this.dataToReturn$.next({
+						data: {
+							userId,
+							bets: [bet],
+							responseType: BetTickerResponseType.BOTH,
+							filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+							changeType: ChangeType.REMOVE,
+						},
+					})
 				}
 			}
 		})
