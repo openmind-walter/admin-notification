@@ -1,6 +1,7 @@
-import { createLogger, format, LoggerOptions, transports } from 'winston'
-import { utilities as nestWinstonModuleUtilities } from 'nest-winston' // Custom log display format
 import 'winston-daily-rotate-file'
+
+import { utilities as nestWinstonModuleUtilities } from 'nest-winston' // Custom log display format
+import { createLogger, format, LoggerOptions, transports } from 'winston'
 
 // For development environment
 const loggerOptions: LoggerOptions = {
@@ -9,7 +10,6 @@ const loggerOptions: LoggerOptions = {
 	transports: [
 		// - Write all logs to console when in development environment
 		new transports.Console({
-			level: 'silly',
 			format: format.combine(
 				format.timestamp(),
 				format.ms(),
@@ -19,6 +19,7 @@ const loggerOptions: LoggerOptions = {
 					prettyPrint: true,
 				}),
 			),
+			handleExceptions: true,
 		}),
 		// - Write all logs with importance level of `error` or less to `error.log` file
 		new transports.DailyRotateFile({
