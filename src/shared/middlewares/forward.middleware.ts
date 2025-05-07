@@ -36,6 +36,11 @@ export class AuthMiddleware implements NestMiddleware {
 				clientIp = '127.0.0.1'
 			}
 
+			if (!req.headers['authorization'] && req.query['token']) {
+				console.log('this is token' + req.query['token'])
+				req.headers['authorization'] = `Bearer ${req.query['token']}`
+			}
+
 			if (!process.env.AUTH_REDIS_SERVICE_URL) {
 				console.error('Error: AUTH_REDIS_SERVICE_URL environment variable is not set')
 				return res.status(HttpStatus.INTERNAL_SERVER_ERROR).end()
