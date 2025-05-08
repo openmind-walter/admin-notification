@@ -58,15 +58,6 @@ export class BetTickerService implements OnModuleInit {
 	 * This will load all currently available bets into Redis
 	 */
 	async onModuleInit() {
-		this.heartbeatInterval = setInterval(
-			() => {
-				for (const userId of this.activeUsers) {
-					this.sendHeartbeat(userId)
-				}
-			},
-			this.configService.get<number>('HEARTBEAT_INTERVAL_MS') || 15000,
-		)
-
 		// Load the initial data to redis
 		const betsResponse = await this.getAllBets()
 		const bets = betsResponse.data.result
@@ -105,22 +96,7 @@ export class BetTickerService implements OnModuleInit {
 		// Listen to all the database notification channels
 		await this.client.query(`LISTEN ${BET_TICKER_NOTIFICATION_KEY_NAME}`)
 	}
-	onModuleDestroy() {
-		if (this.heartbeatInterval) {
-			clearInterval(this.heartbeatInterval) // Clear the heartbeat interval on module destruction
-		}
-	}
-	private sendHeartbeat(userId: string): void {
-		this.dataToReturn$.next({
-			data: {
-				userId,
-				responseType: BetTickerResponseType.HEARTBEAT,
-				bets: [],
-				filterData: null,
-				changeType: ChangeType.ADD,
-			},
-		})
-	}
+
 	/**
 	 * This function is responsible for the whole SSE response.
 	 * @param sseOnConnectionDto
@@ -198,7 +174,6 @@ export class BetTickerService implements OnModuleInit {
 	 */
 	private onSSEConnection(userId: string) {
 		this.filterData.set(userId, null)
-		this.activeUsers.add(userId)
 		this.cacheManager
 			.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 			.then((bets) => {
