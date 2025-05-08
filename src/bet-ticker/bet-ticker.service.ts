@@ -34,9 +34,6 @@ export class BetTickerService implements OnModuleInit {
 	 * @private
 	 */
 	private readonly dataToReturn$ = new Subject<{ data: IBetTickerResponseData }>()
-	private activeUsers = new Set<string>()
-	private heartbeatInterval: ReturnType<typeof setInterval>
-	private heartbeatMessage = 'data: {"type": "heartbeat"}\n\n'
 
 	/**
 	 * This is the postgres client object
@@ -80,9 +77,11 @@ export class BetTickerService implements OnModuleInit {
 					.then(async (response) => {
 						const bet = response.data.result
 						if (payload.STATUS === BetTickerDatabaseNotificationStatus.PENDING) {
+							console.log('this is new data' + JSON.stringify(bet))
 							await this.addToRedis(bet)
 							this.sendToConcernedUser(bet)
 						} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED) {
+							console.log('this is new remove data' + payload.INTERNAL_BET_ID.toString())
 							await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
 							this.removeFromConcernedUser(bet)
 						}
@@ -115,6 +114,7 @@ export class BetTickerService implements OnModuleInit {
 	async updateFilters(userId: string, filters: IBetsFilters) {
 		this.filterData.set(userId, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+		console.log('this is updateFilters' + JSON.stringify(betsRaw))
 		const flattenBets = (input: any[]): IBetTickerBet[] => {
 			const result: IBetTickerBet[] = []
 			input.forEach((item) => {
@@ -286,6 +286,7 @@ export class BetTickerService implements OnModuleInit {
 	 * @return {void} This method does not return a value but emits the filtered bet data to the dataToReturn$ observable.
 	 */
 	private sendToConcernedUser(bet: IBetTickerBet): void {
+		console.log('this is sendToConcernedUser' + JSON.stringify(bet))
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
 		JSON.parse(JSON.stringify(bet)).forEach((bet: IBetTickerBet) => {
 			this.filterData.forEach((filters, userId) => {
@@ -353,7 +354,22 @@ export class BetTickerService implements OnModuleInit {
 	private async removeFromRedis(betId: string): Promise<void> {
 		const existingBets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 
-		const updatedBets = existingBets.filter((bet) => bet.INTERNAL_BET_ID.toString() !== betId)
+		const updatedBets = existingBets.filter((bet) => {
+			if (Array.isArray(bet)) {
+				console.log('this is the data to be removed' + JSON.stringify(bet))
+				bet.flat().filter((filterbet) => {
+					// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
+					if (filterbet.INTERNAL_BET_ID.toString() !== betId) {
+						return filterbet
+					}
+				})
+			} else {
+				console.log('this is the data to be removed' + JSON.stringify(bet))
+				if (bet.INTERNAL_BET_ID.toString() !== betId) {
+					return bet
+				}
+			}
+		})
 		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, updatedBets)
 	}
 
@@ -362,11 +378,16 @@ export class BetTickerService implements OnModuleInit {
 	 * @param bet The bet to be removed
 	 */
 	private removeFromConcernedUser(bet: IBetTickerBet) {
+		console.log('this is the removeFromConcernedUser' + JSON.stringify(bet))
 		this.filterData.forEach((filters, userId) => {
+			const userIds =
+				bet.USER_IDS?.replace(/[{}]/g, '')
+					.split(',')
+					.map((id) => id.trim()) || []
 			if (filters.betStatus === 'ALL') {
 				if (
 					filters &&
-					bet.USER_IDS.includes(userId) &&
+					userIds.includes(userId) &&
 					bet.SPORT_NAME === filters.sportName &&
 					bet.LEAGUE_NAME === filters.leagueName &&
 					bet.EVENT_NAME === filters.eventName &&
@@ -385,7 +406,7 @@ export class BetTickerService implements OnModuleInit {
 			} else {
 				if (
 					filters &&
-					bet.USER_IDS.includes(userId) &&
+					userIds.includes(userId) &&
 					bet.SPORT_NAME === filters.sportName &&
 					bet.LEAGUE_NAME === filters.leagueName &&
 					bet.EVENT_NAME === filters.eventName &&
