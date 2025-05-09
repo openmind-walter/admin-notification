@@ -50,7 +50,7 @@ export class BetTickerService implements OnModuleInit {
 		this.logger = new Logger('BetTickerService')
 		this.dataToReturn$ = new Subject()
 	}
-
+	private keepAliveInterval: NodeJS.Timeout
 	/**
 	 * This will load all currently available bets into Redis
 	 */
@@ -64,7 +64,16 @@ export class BetTickerService implements OnModuleInit {
 		this.client = new Client({
 			connectionString: this.configService.get<string>('DATABASE_URL'),
 		})
-		await this.client.connect()
+		this.keepAliveInterval = setInterval(() => {
+			;(async () => {
+				try {
+					await this.client.query('SELECT 1')
+					this.logger.debug('Keep-alive query sent to PostgreSQL')
+				} catch (err) {
+					this.logger.error('PostgreSQL keep-alive failed:', err)
+				}
+			})()
+		}, 30000)
 
 		this.client.on('notification', (notification) => {
 			this.logger.debug(`Notification Payload: ${notification.payload}`)
