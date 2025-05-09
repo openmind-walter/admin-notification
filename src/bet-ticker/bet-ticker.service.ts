@@ -64,6 +64,7 @@ export class BetTickerService implements OnModuleInit {
 		this.client = new Client({
 			connectionString: this.configService.get<string>('DATABASE_URL'),
 		})
+		await this.client.connect()
 		this.keepAliveInterval = setInterval(() => {
 			;(async () => {
 				try {
