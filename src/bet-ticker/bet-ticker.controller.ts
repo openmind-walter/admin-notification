@@ -14,7 +14,8 @@ export class BetTickerController {
 	 * @param sseOnConnectionDto
 	 */
 	@Sse(':userId/:uniqueId')
-	subscribeToNotification(@Param('userId') userId: string, @Param('uniqueId') uniqueId: string): Observable<MessageEvent> {
+	subscribeToNotification(@Param('userId') userId: string, @Param('uniqueId') uniqueId: string, @Query('token') token: string): Observable<MessageEvent> {
+		console.log('Token received:', token)
 		const sseOnConnectionDto = new SSEOnConnectionDto()
 		sseOnConnectionDto.userId = userId
 		sseOnConnectionDto.uniqueId = uniqueId
@@ -27,7 +28,13 @@ export class BetTickerController {
 	 * @param sseFiltersUpdateDto
 	 */
 	@Get('/filters/:userId/:uniqueId')
-	updateFilter(@Param('userId') userId: string, @Param('uniqueId') uniqueId: string, @Query() sseFiltersUpdateDto: SseFiltersUpdateDto) {
+	updateFilter(
+		@Param('userId') userId: string,
+		@Param('uniqueId') uniqueId: string,
+		@Query() sseFiltersUpdateDto: SseFiltersUpdateDto,
+		@Query('token') token: string,
+	) {
+		console.log('Token received:', token)
 		const a = this.betTickerService.updateFilters(userId, uniqueId, sseFiltersUpdateDto)
 		return a
 	}
