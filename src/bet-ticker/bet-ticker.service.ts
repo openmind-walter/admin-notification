@@ -118,32 +118,31 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param sseOnConnectionDto
 	 */
 	subscribeToBetTickerData(sseOnConnectionDto: SSEOnConnectionDto): Observable<{ data: IBetTickerResponseData }> {
-		const { userId } = sseOnConnectionDto
-
-		if (!this.userStreams.has(userId)) {
+		const { userId, uniqueId } = sseOnConnectionDto
+		const streamKey = `${userId}-${uniqueId}`
+		if (!this.userStreams.has(streamKey)) {
 			const userSubject = new Subject<{ data: IBetTickerResponseData }>()
-			this.userStreams.set(userId, userSubject)
-			this.onSSEConnection(userId) // Initialize filters/bets
+			this.userStreams.set(streamKey, userSubject)
+			this.onSSEConnection(userId, streamKey) // Initialize filters/bets
 		}
 
-		const userStream$ = this.userStreams.get(userId).asObservable()
+		const userStream$ = this.userStreams.get(streamKey).asObservable()
 		return new Observable<{ data: IBetTickerResponseData }>((subscriber) => {
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars
 			const subscription = userStream$.subscribe(subscriber)
 
 			return () => {
-				// This is triggered when the client disconnects
-				this.logger.log(`SSE client disconnected: ${userId}`)
-				this.cleanupUserStream(userId)
+				this.logger.log(`SSE client disconnected: ${streamKey}`)
+				this.cleanupUserStream(streamKey)
 			}
 		})
 	}
-	private cleanupUserStream(userId: string): void {
-		const userStream = this.userStreams.get(userId)
+	private cleanupUserStream(streamKey: string): void {
+		const userStream = this.userStreams.get(streamKey)
 		if (userStream) {
 			userStream.complete() // Closes the stream
-			this.userStreams.delete(userId) // Removes from map
-			this.logger.log(`Cleaned up stale SSE connection for user ${userId}`)
+			this.userStreams.delete(streamKey) // Removes from map
+			this.logger.log(`Cleaned up stale SSE connection for user ${streamKey}`)
 		}
 	}
 
@@ -151,7 +150,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * Initiate the filterData variable with an empty object using the userID provided.
 	 * @param userId
 	 */
-	private async onSSEConnection(userId: string) {
+	private async onSSEConnection(userId: string, streamKey: string) {
 		console.log('First SSE connection for:', userId)
 		this.filterData.set(userId, null)
 
@@ -160,7 +159,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			const filterData: IBetTickerFilterData = this.generateFilterData(JSON.parse(JSON.stringify(bets)))
 
 			// Emit filter data to this user's stream only
-			const userStream = this.userStreams.get(userId)
+			const userStream = this.userStreams.get(streamKey)
 			if (userStream) {
 				setTimeout(() => {
 					userStream.next({
@@ -184,7 +183,8 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param userId
 	 * @param filters
 	 */
-	async updateFilters(userId: string, filters: IBetsFilters) {
+	async updateFilters(userId: string, uniqueId: string, filters: IBetsFilters) {
+		const streamKey = `${userId}-${uniqueId}`
 		this.filterData.set(userId, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 		console.log('this is updateFilters' + JSON.stringify(betsRaw))
@@ -228,7 +228,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			}
 		})
 
-		const userStream = this.userStreams.get(userId)
+		const userStream = this.userStreams.get(streamKey)
 		if (userStream) {
 			userStream.next({
 				data: {
@@ -338,68 +338,74 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		console.log('this is sendToConcernedUser' + JSON.stringify(bet))
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
 		JSON.parse(JSON.stringify(bet)).forEach((bet: IBetTickerBet) => {
+			// eslint-disable-next-line @typescript-eslint/no-unused-vars
 			this.filterData.forEach((filters, userId) => {
 				const userIds =
 					bet.USER_IDS?.replace(/[{}]/g, '')
 						.split(',')
 						.map((id) => id.trim()) || []
-				if (filters.betStatus === 'ALL') {
-					if (
-						userIds.includes(userId) &&
-						bet.SPORT_NAME === filters.sportName &&
-						bet.LEAGUE_NAME === filters.leagueName &&
-						bet.EVENT_NAME === filters.eventName &&
-						bet.MARKET_NAME === filters.marketName
-					) {
-						const userStream = this.userStreams.get(userId)
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.ADD,
-								},
-							})
-						}
-					}
-				} else {
-					if (
-						userIds.includes(userId) &&
-						bet.SPORT_NAME.trim() === filters.sportName.trim() &&
-						bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
-						bet.EVENT_NAME.trim() === filters.eventName.trim() &&
-						bet.MARKET_NAME.trim() === filters.marketName.trim() &&
-						bet.BET_STATUS.trim() === filters.betStatus.trim()
-					) {
-						const userStream = this.userStreams.get(userId)
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.ADD,
-								},
-							})
+
+				this.userStreams.forEach((userStream, streamKey) => {
+					// eslint-disable-next-line @typescript-eslint/no-unused-vars
+					const [userId, uniqueId] = streamKey.split('-')
+					const filters = this.filterData.get(userId)
+					if (!filters) return
+					const isUserIncluded = userIds.includes(userId)
+					if (filters.betStatus === 'ALL') {
+						if (
+							isUserIncluded &&
+							bet.SPORT_NAME === filters.sportName &&
+							bet.LEAGUE_NAME === filters.leagueName &&
+							bet.EVENT_NAME === filters.eventName &&
+							bet.MARKET_NAME === filters.marketName
+						) {
+							if (userStream) {
+								userStream.next({
+									data: {
+										userId,
+										bets: [bet],
+										responseType: BetTickerResponseType.BOTH,
+										filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+										changeType: ChangeType.ADD,
+									},
+								})
+							}
 						}
 					} else {
-						const userStream = this.userStreams.get(userId)
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [],
-									responseType: BetTickerResponseType.FILTERS,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.ADD,
-								},
-							})
+						if (
+							isUserIncluded &&
+							bet.SPORT_NAME.trim() === filters.sportName.trim() &&
+							bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
+							bet.EVENT_NAME.trim() === filters.eventName.trim() &&
+							bet.MARKET_NAME.trim() === filters.marketName.trim() &&
+							bet.BET_STATUS.trim() === filters.betStatus.trim()
+						) {
+							if (userStream) {
+								userStream.next({
+									data: {
+										userId,
+										bets: [bet],
+										responseType: BetTickerResponseType.BOTH,
+										filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+										changeType: ChangeType.ADD,
+									},
+								})
+							}
+						} else {
+							if (userStream) {
+								userStream.next({
+									data: {
+										userId,
+										bets: [],
+										responseType: BetTickerResponseType.FILTERS,
+										filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+										changeType: ChangeType.ADD,
+									},
+								})
+							}
 						}
 					}
-				}
+				})
 			})
 		})
 	}
@@ -437,57 +443,64 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 */
 	private removeFromConcernedUser(bet: IBetTickerBet) {
 		console.log('this is the removeFromConcernedUser' + JSON.stringify(bet))
+
+		// eslint-disable-next-line @typescript-eslint/no-unused-vars
 		this.filterData.forEach((filters, userId) => {
 			const userIds =
 				bet.USER_IDS?.replace(/[{}]/g, '')
 					.split(',')
 					.map((id) => id.trim()) || []
-			if (filters.betStatus === 'ALL') {
-				if (
-					filters &&
-					userIds.includes(userId) &&
-					bet.SPORT_NAME === filters.sportName &&
-					bet.LEAGUE_NAME === filters.leagueName &&
-					bet.EVENT_NAME === filters.eventName &&
-					bet.MARKET_NAME === filters.marketName
-				) {
-					const userStream = this.userStreams.get(userId)
-					if (userStream) {
-						userStream.next({
-							data: {
-								userId,
-								bets: [bet],
-								responseType: BetTickerResponseType.BOTH,
-								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-								changeType: ChangeType.REMOVE,
-							},
-						})
+			this.userStreams.forEach((userStream, streamKey) => {
+				// eslint-disable-next-line @typescript-eslint/no-unused-vars
+				const [userId, uniqueId] = streamKey.split('-')
+				const filters = this.filterData.get(userId)
+				if (!filters) return
+				const isUserIncluded = userIds.includes(userId)
+				if (filters.betStatus === 'ALL') {
+					if (
+						filters &&
+						isUserIncluded &&
+						bet.SPORT_NAME === filters.sportName &&
+						bet.LEAGUE_NAME === filters.leagueName &&
+						bet.EVENT_NAME === filters.eventName &&
+						bet.MARKET_NAME === filters.marketName
+					) {
+						if (userStream) {
+							userStream.next({
+								data: {
+									userId,
+									bets: [bet],
+									responseType: BetTickerResponseType.BOTH,
+									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+									changeType: ChangeType.REMOVE,
+								},
+							})
+						}
+					}
+				} else {
+					if (
+						filters &&
+						isUserIncluded &&
+						bet.SPORT_NAME === filters.sportName &&
+						bet.LEAGUE_NAME === filters.leagueName &&
+						bet.EVENT_NAME === filters.eventName &&
+						bet.MARKET_NAME === filters.marketName &&
+						bet.BET_STATUS === filters.betStatus
+					) {
+						if (userStream) {
+							userStream.next({
+								data: {
+									userId,
+									bets: [bet],
+									responseType: BetTickerResponseType.BOTH,
+									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+									changeType: ChangeType.REMOVE,
+								},
+							})
+						}
 					}
 				}
-			} else {
-				if (
-					filters &&
-					userIds.includes(userId) &&
-					bet.SPORT_NAME === filters.sportName &&
-					bet.LEAGUE_NAME === filters.leagueName &&
-					bet.EVENT_NAME === filters.eventName &&
-					bet.MARKET_NAME === filters.marketName &&
-					bet.BET_STATUS === filters.betStatus
-				) {
-					const userStream = this.userStreams.get(userId)
-					if (userStream) {
-						userStream.next({
-							data: {
-								userId,
-								bets: [bet],
-								responseType: BetTickerResponseType.BOTH,
-								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-								changeType: ChangeType.REMOVE,
-							},
-						})
-					}
-				}
-			}
+			})
 		})
 	}
 }

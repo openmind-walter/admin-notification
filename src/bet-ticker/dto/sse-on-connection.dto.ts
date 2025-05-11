@@ -4,4 +4,8 @@ export default class SSEOnConnectionDto {
 	@IsString()
 	@IsNotEmpty()
 	userId: string
+
+	@IsString()
+	@IsNotEmpty()
+	uniqueId: string // Added uniqueId field
 }

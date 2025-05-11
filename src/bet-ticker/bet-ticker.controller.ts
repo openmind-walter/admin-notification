@@ -13,8 +13,11 @@ export class BetTickerController {
 	 * Initiate an SSE(Server Sent Event) type connection by specifying a user ID.
 	 * @param sseOnConnectionDto
 	 */
-	@Sse(':userId')
-	subscribeToNotification(@Param() sseOnConnectionDto: SSEOnConnectionDto): Observable<MessageEvent> {
+	@Sse(':userId/:uniqueId')
+	subscribeToNotification(@Param('userId') userId: string, @Param('uniqueId') uniqueId: string): Observable<MessageEvent> {
+		const sseOnConnectionDto = new SSEOnConnectionDto()
+		sseOnConnectionDto.userId = userId
+		sseOnConnectionDto.uniqueId = uniqueId
 		return this.betTickerService.subscribeToBetTickerData(sseOnConnectionDto)
 	}
 
@@ -23,9 +26,9 @@ export class BetTickerController {
 	 * @param userId
 	 * @param sseFiltersUpdateDto
 	 */
-	@Get('/filters/:userId')
-	updateFilter(@Param('userId') userId: string, @Query() sseFiltersUpdateDto: SseFiltersUpdateDto) {
-		const a = this.betTickerService.updateFilters(userId, sseFiltersUpdateDto)
+	@Get('/filters/:userId/:uniqueId')
+	updateFilter(@Param('userId') userId: string, @Param('uniqueId') uniqueId: string, @Query() sseFiltersUpdateDto: SseFiltersUpdateDto) {
+		const a = this.betTickerService.updateFilters(userId, uniqueId, sseFiltersUpdateDto)
 		return a
 	}
 }
