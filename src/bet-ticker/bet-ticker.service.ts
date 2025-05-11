@@ -119,7 +119,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 */
 	subscribeToBetTickerData(sseOnConnectionDto: SSEOnConnectionDto): Observable<{ data: IBetTickerResponseData }> {
 		const { userId, uniqueId } = sseOnConnectionDto
-		const streamKey = `${userId}-${uniqueId}`
+		const streamKey = `${uniqueId}`
 		if (!this.userStreams.has(streamKey)) {
 			const userSubject = new Subject<{ data: IBetTickerResponseData }>()
 			this.userStreams.set(streamKey, userSubject)
@@ -184,7 +184,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param filters
 	 */
 	async updateFilters(userId: string, uniqueId: string, filters: IBetsFilters) {
-		const streamKey = `${userId}-${uniqueId}`
+		const streamKey = `${uniqueId}`
 		this.filterData.set(userId, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 		console.log('this is updateFilters' + JSON.stringify(betsRaw))
