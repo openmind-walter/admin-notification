@@ -73,7 +73,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 					this.logger.error('PostgreSQL keep-alive failed:', err)
 				}
 			})()
-		}, 300000)
+		}, 200000)
 
 		this.client.on('notification', (notification) => {
 			this.logger.debug(`Notification Payload: ${notification.payload}`)
