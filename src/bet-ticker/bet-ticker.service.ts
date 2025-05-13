@@ -185,7 +185,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 */
 	async updateFilters(userId: string, uniqueId: string, filters: IBetsFilters) {
 		const streamKey = `${uniqueId}`
-		this.filterData.set(userId, filters)
+		this.filterData.set(streamKey, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 		console.log('this is updateFilters' + JSON.stringify(betsRaw))
 		const flattenBets = (input: any[]): IBetTickerBet[] => {
@@ -228,7 +228,14 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			}
 		})
 
-		const userStream = this.userStreams.get(streamKey)
+		let userStream = this.userStreams.get(streamKey)
+		if (!userStream) {
+			const sseOnConnectionDto = new SSEOnConnectionDto()
+			sseOnConnectionDto.userId = userId
+			sseOnConnectionDto.uniqueId = uniqueId
+			this.subscribeToBetTickerData(sseOnConnectionDto)
+			userStream = this.userStreams.get(streamKey)
+		}
 		if (userStream) {
 			userStream.next({
 				data: {
@@ -338,74 +345,71 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		console.log('this is sendToConcernedUser' + JSON.stringify(bet))
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
 		JSON.parse(JSON.stringify(bet)).forEach((bet: IBetTickerBet) => {
-			// eslint-disable-next-line @typescript-eslint/no-unused-vars
-			this.filterData.forEach((filters, userId) => {
-				const userIds =
-					bet.USER_IDS?.replace(/[{}]/g, '')
-						.split(',')
-						.map((id) => id.trim()) || []
+			const userIds =
+				bet.USER_IDS?.replace(/[{}]/g, '')
+					.split(',')
+					.map((id) => id.trim()) || []
 
-				this.userStreams.forEach((userStream, streamKey) => {
-					// eslint-disable-next-line @typescript-eslint/no-unused-vars
-					const [userId, uniqueId] = streamKey.split('-')
-					const filters = this.filterData.get(userId)
-					if (!filters) return
-					const isUserIncluded = userIds.includes(userId)
-					if (filters.betStatus === 'ALL') {
-						if (
-							isUserIncluded &&
-							bet.SPORT_NAME === filters.sportName &&
-							bet.LEAGUE_NAME === filters.leagueName &&
-							bet.EVENT_NAME === filters.eventName &&
-							bet.MARKET_NAME === filters.marketName
-						) {
-							if (userStream) {
-								userStream.next({
-									data: {
-										userId,
-										bets: [bet],
-										responseType: BetTickerResponseType.BOTH,
-										filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-										changeType: ChangeType.ADD,
-									},
-								})
-							}
-						}
-					} else {
-						if (
-							isUserIncluded &&
-							bet.SPORT_NAME.trim() === filters.sportName.trim() &&
-							bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
-							bet.EVENT_NAME.trim() === filters.eventName.trim() &&
-							bet.MARKET_NAME.trim() === filters.marketName.trim() &&
-							bet.BET_STATUS.trim() === filters.betStatus.trim()
-						) {
-							if (userStream) {
-								userStream.next({
-									data: {
-										userId,
-										bets: [bet],
-										responseType: BetTickerResponseType.BOTH,
-										filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-										changeType: ChangeType.ADD,
-									},
-								})
-							}
-						} else {
-							if (userStream) {
-								userStream.next({
-									data: {
-										userId,
-										bets: [],
-										responseType: BetTickerResponseType.FILTERS,
-										filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-										changeType: ChangeType.ADD,
-									},
-								})
-							}
+			this.userStreams.forEach((userStream, streamKey) => {
+				// eslint-disable-next-line @typescript-eslint/no-unused-vars
+				const [userId, uniqueId] = streamKey.split('-')
+				const filters = this.filterData.get(streamKey)
+				if (!filters) return
+				const isUserIncluded = userIds.includes(userId)
+				if (filters.betStatus === 'ALL') {
+					if (
+						isUserIncluded &&
+						bet.SPORT_NAME === filters.sportName &&
+						bet.LEAGUE_NAME === filters.leagueName &&
+						bet.EVENT_NAME === filters.eventName &&
+						bet.MARKET_NAME === filters.marketName
+					) {
+						if (userStream) {
+							userStream.next({
+								data: {
+									userId,
+									bets: [bet],
+									responseType: BetTickerResponseType.BOTH,
+									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+									changeType: ChangeType.ADD,
+								},
+							})
 						}
 					}
-				})
+				} else {
+					if (
+						isUserIncluded &&
+						bet.SPORT_NAME.trim() === filters.sportName.trim() &&
+						bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
+						bet.EVENT_NAME.trim() === filters.eventName.trim() &&
+						bet.MARKET_NAME.trim() === filters.marketName.trim() &&
+						bet.BET_STATUS.trim() === filters.betStatus.trim()
+					) {
+						if (userStream) {
+							userStream.next({
+								data: {
+									userId,
+									bets: [bet],
+									responseType: BetTickerResponseType.BOTH,
+									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+									changeType: ChangeType.ADD,
+								},
+							})
+						}
+					} else {
+						if (userStream) {
+							userStream.next({
+								data: {
+									userId,
+									bets: [],
+									responseType: BetTickerResponseType.FILTERS,
+									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+									changeType: ChangeType.ADD,
+								},
+							})
+						}
+					}
+				}
 			})
 		})
 	}
@@ -444,63 +448,60 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private removeFromConcernedUser(bet: IBetTickerBet) {
 		console.log('this is the removeFromConcernedUser' + JSON.stringify(bet))
 
-		// eslint-disable-next-line @typescript-eslint/no-unused-vars
-		this.filterData.forEach((filters, userId) => {
-			const userIds =
-				bet.USER_IDS?.replace(/[{}]/g, '')
-					.split(',')
-					.map((id) => id.trim()) || []
-			this.userStreams.forEach((userStream, streamKey) => {
-				// eslint-disable-next-line @typescript-eslint/no-unused-vars
-				const [userId, uniqueId] = streamKey.split('-')
-				const filters = this.filterData.get(userId)
-				if (!filters) return
-				const isUserIncluded = userIds.includes(userId)
-				if (filters.betStatus === 'ALL') {
-					if (
-						filters &&
-						isUserIncluded &&
-						bet.SPORT_NAME === filters.sportName &&
-						bet.LEAGUE_NAME === filters.leagueName &&
-						bet.EVENT_NAME === filters.eventName &&
-						bet.MARKET_NAME === filters.marketName
-					) {
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.REMOVE,
-								},
-							})
-						}
-					}
-				} else {
-					if (
-						filters &&
-						isUserIncluded &&
-						bet.SPORT_NAME === filters.sportName &&
-						bet.LEAGUE_NAME === filters.leagueName &&
-						bet.EVENT_NAME === filters.eventName &&
-						bet.MARKET_NAME === filters.marketName &&
-						bet.BET_STATUS === filters.betStatus
-					) {
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.REMOVE,
-								},
-							})
-						}
+		const userIds =
+			bet.USER_IDS?.replace(/[{}]/g, '')
+				.split(',')
+				.map((id) => id.trim()) || []
+		this.userStreams.forEach((userStream, streamKey) => {
+			// eslint-disable-next-line @typescript-eslint/no-unused-vars
+			const [userId, uniqueId] = streamKey.split('-')
+			const filters = this.filterData.get(streamKey)
+			if (!filters) return
+			const isUserIncluded = userIds.includes(userId)
+			if (filters.betStatus === 'ALL') {
+				if (
+					filters &&
+					isUserIncluded &&
+					bet.SPORT_NAME === filters.sportName &&
+					bet.LEAGUE_NAME === filters.leagueName &&
+					bet.EVENT_NAME === filters.eventName &&
+					bet.MARKET_NAME === filters.marketName
+				) {
+					if (userStream) {
+						userStream.next({
+							data: {
+								userId,
+								bets: [bet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+								changeType: ChangeType.REMOVE,
+							},
+						})
 					}
 				}
-			})
+			} else {
+				if (
+					filters &&
+					isUserIncluded &&
+					bet.SPORT_NAME === filters.sportName &&
+					bet.LEAGUE_NAME === filters.leagueName &&
+					bet.EVENT_NAME === filters.eventName &&
+					bet.MARKET_NAME === filters.marketName &&
+					bet.BET_STATUS === filters.betStatus
+				) {
+					if (userStream) {
+						userStream.next({
+							data: {
+								userId,
+								bets: [bet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+								changeType: ChangeType.REMOVE,
+							},
+						})
+					}
+				}
+			}
 		})
 	}
 }
