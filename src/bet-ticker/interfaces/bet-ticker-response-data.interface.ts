@@ -13,6 +13,7 @@ export enum BetTickerResponseType {
 	FILTERS = 'FILTERS',
 	BETS = 'BETS',
 	BOTH = 'BOTH',
+	HEARTBEAT = 'HEARTBEAT',
 }
 
 export enum ChangeType {
