@@ -118,12 +118,18 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param sseOnConnectionDto
 	 */
 	subscribeToBetTickerData(sseOnConnectionDto: SSEOnConnectionDto): Observable<{ data: IBetTickerResponseData }> {
+		console.log('this is subscribeToBetTickerData' + sseOnConnectionDto.uniqueId)
 		const { userId, uniqueId } = sseOnConnectionDto
 		const streamKey = `${uniqueId}`
 		if (!this.userStreams.has(streamKey)) {
 			const userSubject = new Subject<{ data: IBetTickerResponseData }>()
 			this.userStreams.set(streamKey, userSubject)
 			this.onSSEConnection(userId, streamKey) // Initialize filters/bets
+			// setTimeout(() => {
+			// 	userSubject.complete()
+			// 	this.userStreams.delete(streamKey)
+			// 	console.log(`SSE stream auto-closed: ${streamKey}`)
+			// }, 100000)
 		}
 
 		const userStream$ = this.userStreams.get(streamKey).asObservable()
@@ -264,9 +270,9 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		const seen = new Set<string>()
 
 		const processBet = (bet: IBetTickerBet) => {
+			console.log('bet on generate filter' + JSON.stringify(bet))
 			sportNames.add(bet.SPORT_NAME)
 			betStatuses.add(bet.BET_STATUS)
-
 			const eventName = bet.EVENT_NAME
 			const marketName = bet.MARKET_NAME
 			const marketuniqueKey = `${eventName}::${marketName}`
@@ -354,9 +360,9 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 				// eslint-disable-next-line @typescript-eslint/no-unused-vars
 				const [userId, uniqueId] = streamKey.split('-')
 				const filters = this.filterData.get(streamKey)
-				if (!filters) return
+
 				const isUserIncluded = userIds.includes(userId)
-				if (filters.betStatus === 'ALL') {
+				if (filters && filters.betStatus === 'ALL') {
 					if (
 						isUserIncluded &&
 						bet.SPORT_NAME === filters.sportName &&
@@ -378,6 +384,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 					}
 				} else {
 					if (
+						filters &&
 						isUserIncluded &&
 						bet.SPORT_NAME.trim() === filters.sportName.trim() &&
 						bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
