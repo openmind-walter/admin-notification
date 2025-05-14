@@ -54,7 +54,8 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * This will load all currently available bets into Redis
 	 */
 	async onModuleInit() {
-		// Load the initial data to redis
+		await this.cacheManager.del(BET_TICKER_REDIS_KEY_NAME)
+		this.logger.log(`Cleared Redis cache key: ${BET_TICKER_REDIS_KEY_NAME}`)
 		const betsResponse = await this.getAllBets()
 		const bets = betsResponse.data.result
 		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, bets)
@@ -90,7 +91,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 							await this.addToRedis(bet)
 							this.sendToConcernedUser(bet)
 						} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED) {
-							console.log('this is new remove data' + payload.INTERNAL_BET_ID.toString())
+							console.log('this is new remove data' + JSON.stringify(bet))
 							await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
 							this.removeFromConcernedUser(bet)
 						}
@@ -118,7 +119,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param sseOnConnectionDto
 	 */
 	subscribeToBetTickerData(sseOnConnectionDto: SSEOnConnectionDto): Observable<{ data: IBetTickerResponseData }> {
-		console.log('this is subscribeToBetTickerData' + sseOnConnectionDto.uniqueId)
+		console.log('this is subscribing to new ' + sseOnConnectionDto.uniqueId)
 		const { userId, uniqueId } = sseOnConnectionDto
 		const streamKey = `${uniqueId}`
 		if (!this.userStreams.has(streamKey)) {
@@ -157,27 +158,41 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param userId
 	 */
 	private async onSSEConnection(userId: string, streamKey: string) {
-		console.log('First SSE connection for:', userId)
 		this.filterData.set(userId, null)
 
 		try {
-			const bets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-			const filterData: IBetTickerFilterData = this.generateFilterData(JSON.parse(JSON.stringify(bets)))
+			const rawBets = await this.cacheManager.get<IBetTickerBet[] | string>(BET_TICKER_REDIS_KEY_NAME)
 
-			// Emit filter data to this user's stream only
-			const userStream = this.userStreams.get(streamKey)
-			if (userStream) {
-				setTimeout(() => {
-					userStream.next({
-						data: {
-							userId,
-							bets: [],
-							responseType: BetTickerResponseType.FILTERS,
-							filterData,
-							changeType: ChangeType.ADD,
-						},
-					})
-				}, 1000)
+			// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+			const parsedBets: IBetTickerBet[] = typeof rawBets === 'string' ? JSON.parse(rawBets) : rawBets || []
+
+			const [streamUserId] = streamKey.split('-')
+
+			const userBets: IBetTickerBet[] = parsedBets.filter((bet) => {
+				const userIds =
+					bet.USER_IDS?.replace(/[{}]/g, '')
+						.split(',')
+						.map((id) => id.trim()) || []
+				return userIds.includes(streamUserId)
+			})
+
+			if (userBets.length > 0) {
+				const filterData: IBetTickerFilterData = this.generateFilterData(userBets)
+
+				const userStream = this.userStreams.get(streamKey)
+				if (userStream) {
+					setTimeout(() => {
+						userStream.next({
+							data: {
+								userId: streamUserId,
+								bets: [],
+								responseType: BetTickerResponseType.FILTERS,
+								filterData,
+								changeType: ChangeType.ADD,
+							},
+						})
+					}, 1000)
+				}
 			}
 		} catch (err) {
 			this.logger.error(err)
@@ -193,7 +208,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		const streamKey = `${uniqueId}`
 		this.filterData.set(streamKey, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-		console.log('this is updateFilters' + JSON.stringify(betsRaw))
 		const flattenBets = (input: any[]): IBetTickerBet[] => {
 			const result: IBetTickerBet[] = []
 			input.forEach((item) => {
@@ -270,7 +284,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		const seen = new Set<string>()
 
 		const processBet = (bet: IBetTickerBet) => {
-			console.log('bet on generate filter' + JSON.stringify(bet))
 			sportNames.add(bet.SPORT_NAME)
 			betStatuses.add(bet.BET_STATUS)
 			const eventName = bet.EVENT_NAME
@@ -295,7 +308,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 			if (!seen.has(eventuniqueKey)) {
 				seen.add(eventuniqueKey)
-				event.push({ name: eventName, leagueName })
+				event.push({ name: eventName, leagueName, sportName })
 			}
 		}
 
@@ -404,7 +417,9 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 							})
 						}
 					} else {
+						console.log('this is new filter added' + JSON.stringify(bet))
 						if (userStream) {
+							console.log('this is new filter added on userstream' + JSON.stringify(bet))
 							userStream.next({
 								data: {
 									userId,
@@ -463,11 +478,10 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			// eslint-disable-next-line @typescript-eslint/no-unused-vars
 			const [userId, uniqueId] = streamKey.split('-')
 			const filters = this.filterData.get(streamKey)
-			if (!filters) return
+
 			const isUserIncluded = userIds.includes(userId)
-			if (filters.betStatus === 'ALL') {
+			if (filters && filters.betStatus === 'ALL') {
 				if (
-					filters &&
 					isUserIncluded &&
 					bet.SPORT_NAME === filters.sportName &&
 					bet.LEAGUE_NAME === filters.leagueName &&
@@ -506,6 +520,29 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 								changeType: ChangeType.REMOVE,
 							},
 						})
+					}
+				} else {
+					if (
+						filters &&
+						isUserIncluded &&
+						bet.SPORT_NAME === filters.sportName &&
+						bet.LEAGUE_NAME === filters.leagueName &&
+						bet.EVENT_NAME === filters.eventName &&
+						bet.MARKET_NAME === filters.marketName &&
+						bet.BET_STATUS === filters.betStatus
+					) {
+						if (userStream && isUserIncluded) {
+							userStream.next({
+								data: {
+									userId,
+									bets: [bet],
+									responseType: BetTickerResponseType.BOTH,
+
+									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
+									changeType: ChangeType.REMOVE,
+								},
+							})
+						}
 					}
 				}
 			}
