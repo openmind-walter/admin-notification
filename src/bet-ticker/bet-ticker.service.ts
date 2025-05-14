@@ -161,14 +161,24 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		this.filterData.set(userId, null)
 
 		try {
-			const rawBets = await this.cacheManager.get<IBetTickerBet[] | string>(BET_TICKER_REDIS_KEY_NAME)
-
-			// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-			const parsedBets: IBetTickerBet[] = typeof rawBets === 'string' ? JSON.parse(rawBets) : rawBets || []
-
 			const [streamUserId] = streamKey.split('-')
 
-			const userBets: IBetTickerBet[] = parsedBets.filter((bet) => {
+			const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
+			const flattenBets = (input: any[]): IBetTickerBet[] => {
+				const result: IBetTickerBet[] = []
+				input.forEach((item) => {
+					if (Array.isArray(item)) {
+						result.push(...flattenBets(item))
+					} else {
+						result.push(item)
+					}
+				})
+				return result
+			}
+
+			const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw)))
+
+			const filteredBets = flatBets.filter((bet) => {
 				const userIds =
 					bet.USER_IDS?.replace(/[{}]/g, '')
 						.split(',')
@@ -176,23 +186,22 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 				return userIds.includes(streamUserId)
 			})
 
-			if (userBets.length > 0) {
-				const filterData: IBetTickerFilterData = this.generateFilterData(userBets)
+			const filterData: IBetTickerFilterData = this.generateFilterData(JSON.parse(JSON.stringify(filteredBets)))
 
-				const userStream = this.userStreams.get(streamKey)
-				if (userStream) {
-					setTimeout(() => {
-						userStream.next({
-							data: {
-								userId: streamUserId,
-								bets: [],
-								responseType: BetTickerResponseType.FILTERS,
-								filterData,
-								changeType: ChangeType.ADD,
-							},
-						})
-					}, 1000)
-				}
+			console.log('this is on onSSEConnection ' + JSON.stringify(filteredBets))
+			const userStream = this.userStreams.get(streamKey)
+			if (userStream) {
+				setTimeout(() => {
+					userStream.next({
+						data: {
+							userId: streamUserId,
+							bets: [],
+							responseType: BetTickerResponseType.FILTERS,
+							filterData,
+							changeType: ChangeType.ADD,
+						},
+					})
+				}, 1000)
 			}
 		} catch (err) {
 			this.logger.error(err)
@@ -205,6 +214,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param filters
 	 */
 	async updateFilters(userId: string, uniqueId: string, filters: IBetsFilters) {
+		console.log('this is updateFilters' + uniqueId)
 		const streamKey = `${uniqueId}`
 		this.filterData.set(streamKey, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
@@ -418,7 +428,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 						}
 					} else {
 						console.log('this is new filter added' + JSON.stringify(bet))
-						if (userStream) {
+						if (userStream && isUserIncluded) {
 							console.log('this is new filter added on userstream' + JSON.stringify(bet))
 							userStream.next({
 								data: {
@@ -447,7 +457,9 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		const updatedBets = existingBets.filter((bet) => {
 			if (Array.isArray(bet)) {
 				console.log('this is the data to be removed' + JSON.stringify(bet))
-				bet.flat().filter((filterbet) => {
+
+				// eslint-disable-next-line @typescript-eslint/no-unsafe-return
+				return bet.flat().filter((filterbet) => {
 					// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
 					if (filterbet.INTERNAL_BET_ID.toString() !== betId) {
 						return filterbet
