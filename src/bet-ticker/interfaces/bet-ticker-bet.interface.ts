@@ -3,6 +3,7 @@ export interface IBetTickerBet {
 	BET_TYPE: string
 	CREATED_ON: string
 	EVENT_NAME: string
+	EVENT_ID: number
 	INTERNAL_BET_ID: number
 	LEAGUE_NAME: string
 	MARKET_ID: string

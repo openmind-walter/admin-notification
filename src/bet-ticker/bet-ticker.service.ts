@@ -287,6 +287,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			sportNames.add(bet.SPORT_NAME)
 			betStatuses.add(bet.BET_STATUS)
 			const eventName = bet.EVENT_NAME
+			const eventId = bet.EVENT_ID
 			const marketName = bet.MARKET_NAME
 			const marketuniqueKey = `${eventName}::${marketName}`
 
@@ -308,7 +309,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 			if (!seen.has(eventuniqueKey)) {
 				seen.add(eventuniqueKey)
-				event.push({ name: eventName, leagueName, sportName })
+				event.push({ name: eventName, leagueName, sportName, eventId })
 			}
 		}
 
