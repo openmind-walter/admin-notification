@@ -26,11 +26,11 @@ export class BetTickerController {
 	subscribeToNotification(
 		@Param('userId') userId: string,
 		@Param('uniqueId') uniqueId: string,
+
 		@Query('token') token: string,
 		@Req() req: Request,
 		@Res() res: Response,
 	): Observable<MessageEvent> {
-		console.log('Token received:', token)
 		res.set({
 			'Content-Type': 'text/event-stream',
 			'Cache-Control': 'no-cache',
@@ -61,14 +61,15 @@ export class BetTickerController {
 	 * @param userId
 	 * @param sseFiltersUpdateDto
 	 */
+
 	@Get('/filters/:userId/:uniqueId')
 	updateFilter(
 		@Param('userId') userId: string,
 		@Param('uniqueId') uniqueId: string,
 		@Query() sseFiltersUpdateDto: SseFiltersUpdateDto,
+		// eslint-disable-next-line @typescript-eslint/no-unused-vars
 		@Query('token') token: string,
 	) {
-		console.log('Token received:', token)
 		const a = this.betTickerService.updateFilters(userId, uniqueId, sseFiltersUpdateDto)
 		return a
 	}
