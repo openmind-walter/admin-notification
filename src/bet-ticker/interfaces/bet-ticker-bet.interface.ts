@@ -18,4 +18,5 @@ export interface IBetTickerBet {
 	STAKE: string
 	USERNAME: string
 	USER_IDS: string
+	MATCHED_ON: string
 }

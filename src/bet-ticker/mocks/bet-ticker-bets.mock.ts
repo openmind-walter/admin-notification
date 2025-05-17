@@ -21,6 +21,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '10',
 		USERNAME: 'peter',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -42,6 +43,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '35.72588013974738',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -63,6 +65,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '118.16666666666669',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -84,6 +87,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '1452.8688524590164',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -105,6 +109,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -126,6 +131,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '807',
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -147,6 +153,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '74',
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -168,6 +175,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '1000',
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'UNMATCHED',
@@ -189,6 +197,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'david',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -210,6 +219,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '500',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -231,6 +241,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '500',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -252,6 +263,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '1000',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -273,6 +285,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '5',
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -294,6 +307,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -315,6 +329,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -336,6 +351,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '10',
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -357,6 +373,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -378,6 +395,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -399,6 +417,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '1.8378378378378375',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -420,6 +439,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -441,6 +461,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '10',
 		USERNAME: 'jerrynew',
 		USER_IDS: '{jBlR,PkqM,9RUd,t7Xf}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -462,6 +483,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '10',
 		USERNAME: 'jerrynew',
 		USER_IDS: '{jBlR,PkqM,9RUd,t7Xf}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -483,6 +505,7 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '10',
 		USERNAME: 'jerrynew',
 		USER_IDS: '{jBlR,PkqM,9RUd,t7Xf}',
+		MATCHED_ON: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -504,5 +527,6 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		STAKE: '2',
 		USERNAME: 'david',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
+		MATCHED_ON: '',
 	},
 ]
