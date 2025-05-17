@@ -6,4 +6,8 @@ export interface IBetTickerDatabaseNotification {
 export enum BetTickerDatabaseNotificationStatus {
 	PENDING = 'PENDING',
 	SETTLED = 'SETTLED',
+	CANCELLED = 'CANCELLED',
+	LAPSED = 'LAPSED',
+	VOID = 'VOID',
+	MATCHED = 'MATCHED',
 }
