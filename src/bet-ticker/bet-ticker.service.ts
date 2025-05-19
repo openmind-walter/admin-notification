@@ -85,58 +85,56 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			}, 200000)
 
 			this.client.on('notification', (notification) => {
-				this.logger.debug(`Notification Payload: ${notification.payload}`)
+				;(async () => {
+					try {
+						this.logger.debug(`Notification Payload: ${notification.payload}`)
 
-				if (notification.payload) {
-					const payload = JSON.parse(notification.payload) as IBetTickerDatabaseNotification
+						if (notification.payload) {
+							const payload = JSON.parse(notification.payload) as IBetTickerDatabaseNotification
 
-					// Get a bet-ticker bet based on the bet ID sent in the notification. Then add it to Redis.
-					this.getBetById(payload.INTERNAL_BET_ID.toString())
-						.then(async (response) => {
-							const bet = response.data.result
-							if (payload.STATUS === BetTickerDatabaseNotificationStatus.PENDING) {
-								console.log('this is new data' + JSON.stringify(bet))
-								await this.addToRedis(bet)
-								this.sendToConcernedUser(bet)
-							} else if (
-								payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED ||
-								payload.STATUS === BetTickerDatabaseNotificationStatus.CANCELLED ||
-								payload.STATUS === BetTickerDatabaseNotificationStatus.LAPSED ||
-								payload.STATUS === BetTickerDatabaseNotificationStatus.VOID
-							) {
-								console.log('this is the cancelled bet status' + payload.INTERNAL_BET_ID)
-								const betsRaw = await this.cacheManager.get<unknown>(BET_TICKER_REDIS_KEY_NAME)
-								const flattenBets = (input: any[]): IBetTickerBet[] => {
-									const result: IBetTickerBet[] = []
-									input.forEach((item) => {
-										if (Array.isArray(item)) {
-											result.push(...flattenBets(item))
-										} else {
-											result.push(item)
-										}
-									})
-									return result
+							await this.lockBet(payload.INTERNAL_BET_ID.toString(), async () => {
+								const response = await this.getBetById(payload.INTERNAL_BET_ID.toString())
+								const bet = response.data.result
+
+								if (payload.STATUS === BetTickerDatabaseNotificationStatus.PENDING) {
+									this.logger.debug(`[PENDING] Adding pending bet to Redis: ${payload.INTERNAL_BET_ID}`)
+									await this.addToRedis(bet)
+									this.sendToConcernedUser(bet)
+								} else if (
+									payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED ||
+									payload.STATUS === BetTickerDatabaseNotificationStatus.CANCELLED ||
+									payload.STATUS === BetTickerDatabaseNotificationStatus.LAPSED ||
+									payload.STATUS === BetTickerDatabaseNotificationStatus.VOID
+								) {
+									this.logger.debug(`[${payload.STATUS}] Removing bet from Redis: ${payload.INTERNAL_BET_ID}`)
+
+									const betsRaw = await this.cacheManager.get<unknown>(BET_TICKER_REDIS_KEY_NAME)
+
+									/* eslint-disable @typescript-eslint/no-unsafe-return */
+									const flattenBets = (input: any[]): IBetTickerBet[] =>
+										input.flatMap((item) => (Array.isArray(item) ? flattenBets(item) : [item]))
+									const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw ?? [])))
+
+									const idx = flatBets.findIndex((b) => b.INTERNAL_BET_ID === payload.INTERNAL_BET_ID)
+									const betToRemove = flatBets[idx]
+
+									await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
+									if (betToRemove) {
+										this.removeFromConcernedUser(betToRemove)
+									}
+								} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.MATCHED) {
+									this.logger.debug(`[MATCHED] Replacing matched bet in Redis: ${payload.INTERNAL_BET_ID}`)
+									await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
+									await this.addToRedis(bet)
+									this.removeFromConcernedUser(bet)
+									this.sendToConcernedUser(bet)
 								}
-
-								const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw ?? [])))
-
-								const idx = flatBets.findIndex((b) => b.INTERNAL_BET_ID === payload.INTERNAL_BET_ID)
-
-								console.log('this is new condition remove data' + JSON.stringify(flatBets[idx]))
-								await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
-								this.removeFromConcernedUser(flatBets[idx])
-							} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.MATCHED) {
-								console.log('this is new data for MATCHED status' + JSON.stringify(bet))
-								await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
-								await this.addToRedis(bet)
-								this.removeFromConcernedUser(bet)
-								this.sendToConcernedUser(bet)
-							}
-						})
-						.catch((err) => {
-							this.logger.error(err)
-						})
-				}
+							})
+						}
+					} catch (err) {
+						this.logger.error('Error handling notification:', err)
+					}
+				})()
 			})
 
 			// Listen to all the database notification channels
@@ -146,6 +144,30 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			process.exit()
 		}
 	}
+
+	private betLocks = new Map<string, Promise<void>>()
+
+	async lockBet<T>(betId: string, fn: () => Promise<T>): Promise<T> {
+		const previous = this.betLocks.get(betId) ?? Promise.resolve()
+
+		let resolveNext: () => void
+		const next = new Promise<void>((res) => (resolveNext = res))
+		this.betLocks.set(
+			betId,
+			previous.then(() => next),
+		)
+
+		try {
+			await previous
+			return await fn()
+		} finally {
+			resolveNext()
+			if (this.betLocks.get(betId) === next) {
+				this.betLocks.delete(betId)
+			}
+		}
+	}
+
 	onModuleDestroy() {
 		console.log('BetTickerService shutting down. Cleaning up SSE streams...')
 		// eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -406,39 +428,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, [...existingBets, bet])
 	}
 
-	// Update status for MATCHED only if the bet is already in Redis
-	private async updateMatchedBetInRedis(bet: IBetTickerBet): Promise<void> {
-		const betsRaw = await this.cacheManager.get<unknown>(BET_TICKER_REDIS_KEY_NAME)
-		console.log('this is the flat for updated matches' + JSON.stringify(betsRaw))
-		const flattenBets = (input: any[]): IBetTickerBet[] => {
-			const result: IBetTickerBet[] = []
-			input.forEach((item) => {
-				if (Array.isArray(item)) {
-					result.push(...flattenBets(item))
-				} else {
-					result.push(item)
-				}
-			})
-			return result
-		}
-
-		const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw ?? [])))
-
-		const idx = flatBets.findIndex((b) => b.INTERNAL_BET_ID === bet.INTERNAL_BET_ID)
-		if (idx !== -1) {
-			flatBets[idx] = {
-				...flatBets[idx],
-				BET_STATUS: BetTickerDatabaseNotificationStatus.MATCHED,
-				MATCHED_ON: bet.MATCHED_ON,
-			}
-
-			await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, flatBets)
-			this.logger.debug(`Updated MATCHED status for bet ID ${bet.INTERNAL_BET_ID}`)
-		} else {
-			this.logger.warn(`Attempted to mark MATCHED but bet not found in Redis: ${bet.INTERNAL_BET_ID}`)
-		}
-	}
-
 	/**
 	 * Sends the provided bet information to the concerned user based on the applied filters.
 	 *
@@ -533,14 +522,9 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			console.warn('Bets data is not an array.')
 			return
 		}
-
 		/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return */
 		const flatBets: IBetTickerBet[] = existingBets.flatMap((item) => (Array.isArray(item) ? item : [item]))
-
-		// Filter out the one with the matching betId
 		const updatedBets = flatBets.filter((bet) => bet.INTERNAL_BET_ID.toString() !== betId)
-
-		// Save back as a flat array (or convert to nested if required)
 		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, updatedBets)
 	}
 
