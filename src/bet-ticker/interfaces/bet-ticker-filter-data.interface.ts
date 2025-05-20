@@ -15,6 +15,7 @@ export interface IBetTickerFilterDataEventName {
 	name: string
 	leagueName: string
 	sportName: string
+	eventId: number
 }
 
 export interface IBetTickerFilterDataMarketName {
