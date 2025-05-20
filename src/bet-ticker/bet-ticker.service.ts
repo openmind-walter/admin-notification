@@ -227,15 +227,22 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			const [streamUserId] = streamKey.split('-')
 
 			const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-			const flattenBets = (input: any[]): IBetTickerBet[] => {
+			const flattenBets = (input: any): IBetTickerBet[] => {
 				const result: IBetTickerBet[] = []
-				input.forEach((item) => {
-					if (Array.isArray(item)) {
-						result.push(...flattenBets(item))
-					} else {
-						result.push(item)
-					}
-				})
+
+				if (input == null) {
+					return result
+				}
+				if (Array.isArray(input)) {
+					input.forEach((item) => {
+						if (Array.isArray(item)) {
+							result.push(...flattenBets(item))
+						} else if (item && typeof item === 'object') {
+							result.push(item)
+						}
+					})
+				}
+
 				return result
 			}
 
@@ -281,15 +288,23 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		this.filterData.set(streamKey, filters)
 		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
 		console.log('this is updateFilters' + JSON.stringify(betsRaw))
-		const flattenBets = (input: any[]): IBetTickerBet[] => {
+
+		const flattenBets = (input: any): IBetTickerBet[] => {
 			const result: IBetTickerBet[] = []
-			input.forEach((item) => {
-				if (Array.isArray(item)) {
-					result.push(...flattenBets(item))
-				} else {
-					result.push(item)
-				}
-			})
+
+			if (input == null) {
+				return result
+			}
+			if (Array.isArray(input)) {
+				input.forEach((item) => {
+					if (Array.isArray(item)) {
+						result.push(...flattenBets(item))
+					} else if (item && typeof item === 'object') {
+						result.push(item)
+					}
+				})
+			}
+
 			return result
 		}
 
@@ -435,9 +450,10 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @return {void} This method does not return a value but emits the filtered bet data to the dataToReturn$ observable.
 	 */
 	private sendToConcernedUser(bet: IBetTickerBet): void {
+		// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
+		const betArray: IBetTickerBet[] = Array.isArray(bet) ? JSON.parse(JSON.stringify(bet)) : [JSON.parse(JSON.stringify(bet))]
 		console.log('this is sendToConcernedUser' + JSON.stringify(bet))
-		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
-		JSON.parse(JSON.stringify(bet)).forEach((bet: IBetTickerBet) => {
+		betArray.forEach((bet: IBetTickerBet) => {
 			const userIds =
 				bet.USER_IDS?.replace(/[{}]/g, '')
 					.split(',')

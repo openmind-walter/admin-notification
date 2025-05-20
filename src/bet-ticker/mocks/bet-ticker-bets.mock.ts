@@ -23,6 +23,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'peter',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -46,6 +49,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -69,6 +75,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -92,6 +101,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -115,6 +127,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -138,6 +153,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -161,6 +179,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -184,6 +205,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'ben',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'UNMATCHED',
@@ -207,6 +231,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'david',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -230,6 +257,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -253,6 +283,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -276,6 +309,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -299,6 +335,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -322,6 +361,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -345,6 +387,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -368,6 +413,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -391,6 +439,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -414,6 +465,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'test',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -437,6 +491,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -460,6 +517,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'aman',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -483,6 +543,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'jerrynew',
 		USER_IDS: '{jBlR,PkqM,9RUd,t7Xf}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -506,6 +569,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'jerrynew',
 		USER_IDS: '{jBlR,PkqM,9RUd,t7Xf}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -529,6 +595,9 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'jerrynew',
 		USER_IDS: '{jBlR,PkqM,9RUd,t7Xf}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 	{
 		BET_STATUS: 'MATCHED',
@@ -552,5 +621,8 @@ export const BET_TICKER_BETS_MOCK: IBetTickerBet[] = [
 		USERNAME: 'david',
 		USER_IDS: '{jBlR,PkqM,9RUd,IcJw}',
 		MATCHED_ON: '',
+		SIZE_MATCHED: '',
+		SIZE_LAPSED: '',
+		SIZE_REMAINING: '',
 	},
 ]
