@@ -19,4 +19,7 @@ export interface IBetTickerBet {
 	STAKE: string
 	USERNAME: string
 	USER_IDS: string
+	BETTING_TYPE: string
+	PROVIDER: string
+	PROVIDER_ID: string
 }

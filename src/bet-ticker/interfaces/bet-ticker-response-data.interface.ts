@@ -1,11 +1,14 @@
 import { IBetTickerBet } from './bet-ticker-bet.interface'
 import { IBetTickerFilterData } from './bet-ticker-filter-data.interface'
+import { ILivePnlRes } from './live-pnl.interface'
 
 export interface IBetTickerResponseData {
 	userId: string
 	responseType: BetTickerResponseType
 	bets: IBetTickerBet[]
 	filterData: IBetTickerFilterData | null
+	pnlUpdate?: ILivePnlRes[]
+	initialPnls?: ILivePnlRes[]
 	changeType: ChangeType
 }
 
@@ -14,9 +17,11 @@ export enum BetTickerResponseType {
 	BETS = 'BETS',
 	BOTH = 'BOTH',
 	HEARTBEAT = 'HEARTBEAT',
+	PNL_UPDATE = 'PNL_UPDATE',
 }
 
 export enum ChangeType {
 	ADD = 'ADD',
 	REMOVE = 'REMOVE',
+	UPDATE = 'UPDATE',
 }

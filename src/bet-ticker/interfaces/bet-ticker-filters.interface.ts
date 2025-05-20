@@ -4,4 +4,5 @@ export interface IBetsFilters {
 	eventName?: string | null
 	marketName?: string | null
 	betStatus?: string | null
+	eventId?: string | null
 }

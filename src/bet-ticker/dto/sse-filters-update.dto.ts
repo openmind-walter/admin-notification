@@ -20,4 +20,8 @@ export default class SseFiltersUpdateDto {
 	@IsString()
 	@IsOptional()
 	betStatus?: string | null
+
+	@IsString()
+	@IsOptional()
+	eventId?: string | null
 }

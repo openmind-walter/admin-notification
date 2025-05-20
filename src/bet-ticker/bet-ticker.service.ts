@@ -18,6 +18,7 @@ import {
 } from './interfaces/bet-ticker-filter-data.interface'
 import { IBetsFilters } from './interfaces/bet-ticker-filters.interface'
 import { BetTickerResponseType, ChangeType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
+import { ILivePnlReq, ILivePnlRes } from './interfaces/live-pnl.interface'
 
 @Injectable()
 export class BetTickerService implements OnModuleInit, OnModuleDestroy {
@@ -219,7 +220,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			})
 			return result
 		}
-
 		const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw)))
 
 		const filteredBets = flatBets.filter((bet) => {
@@ -248,7 +248,10 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			}
 		})
 
+		const eventBets = (betsRaw || []).filter((bet) => +bet.EVENT_ID === +filters.eventId)
 		let userStream = this.userStreams.get(streamKey)
+		this.logger.error('user-stream...', userStream)
+
 		if (!userStream) {
 			const sseOnConnectionDto = new SSEOnConnectionDto()
 			sseOnConnectionDto.userId = userId
@@ -257,11 +260,25 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			userStream = this.userStreams.get(streamKey)
 		}
 		if (userStream) {
+			const pnlPromises = eventBets.map((bet) =>
+				this.getLivePnl({
+					BETTING_TYPE: bet.BETTING_TYPE,
+					PROVIDER: bet.PROVIDER,
+					PROVIDER_ID: bet.PROVIDER_ID,
+					USER_ID: userId,
+					SELECTION_ID: bet.SELECTION_ID,
+					MARKET_ID: bet.MARKET_ID,
+				}),
+			)
+
+			const pnlResults = await Promise.all(pnlPromises)
+			const storedPnlValues = pnlResults.flatMap((res) => res.data?.result || [])
 			userStream.next({
 				data: {
 					userId,
 					responseType: BetTickerResponseType.BETS,
 					bets: filteredBets,
+					initialPnls: storedPnlValues,
 					filterData: null,
 					changeType: ChangeType.ADD,
 				},
@@ -345,6 +362,13 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	/**
+	 * Get Live PNL from internal API
+	 */
+	private async getLivePnl(data: ILivePnlReq) {
+		return axios.post<IApiResponse<ILivePnlRes[]>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/reports/live_detail`, data)
+	}
+
+	/**
 	 * Adds a bet to the Redis cache under the BET_TICKER_KEY_NAME key.
 	 *
 	 * @param {IBetTickerBet} bet - The bet object to be added to the Redis cache.
@@ -376,6 +400,30 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 				const filters = this.filterData.get(streamKey)
 
 				const isUserIncluded = userIds.includes(userId)
+
+				if (isUserIncluded) {
+					this.getLivePnl({
+						MARKET_ID: bet.MARKET_ID,
+						SELECTION_ID: bet.SELECTION_ID,
+						BETTING_TYPE: bet.BETTING_TYPE,
+						PROVIDER: bet.PROVIDER,
+						PROVIDER_ID: bet.PROVIDER_ID,
+						USER_ID: userId,
+					}).then((res) => {
+						console.log(res.data.result)
+						userStream.next({
+							data: {
+								userId,
+								bets: [],
+								filterData: null,
+								pnlUpdate: res.data.result,
+								changeType: ChangeType.UPDATE,
+								responseType: BetTickerResponseType.PNL_UPDATE,
+							},
+						})
+					})
+				}
+
 				if (filters && filters.betStatus === 'ALL') {
 					if (
 						isUserIncluded &&
