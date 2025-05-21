@@ -20,4 +20,7 @@ export interface IBetTickerBet {
 	USERNAME: string
 	USER_IDS: string
 	MATCHED_ON: string
+	SIZE_MATCHED: string
+	SIZE_LAPSED: string
+	SIZE_REMAINING: string
 }
