@@ -18,7 +18,7 @@ import { AuthMiddleware } from './shared/middlewares/forward.middleware'
 			inject: [ConfigService],
 			useFactory: (config: ConfigService) => {
 				return {
-					stores: [createKeyv(config.get<string>('REDIS_BE_URL'))],
+					stores: [createKeyv(config.get<string>('REDIS_BE2_URL'))],
 				}
 			},
 		}),
