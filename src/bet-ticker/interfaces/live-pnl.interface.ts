@@ -11,6 +11,8 @@ export interface ILivePnlRes {
 	CHILD_PNL: string
 	RISK: string
 	SELECTION_NAME: string
+	MARKET_ID: string
+	SELECTION_ID: number
 }
 
 export interface IPnlData {

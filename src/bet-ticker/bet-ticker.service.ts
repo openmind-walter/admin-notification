@@ -16,7 +16,7 @@ import {
 	IBetTickerFilterDataLeagueName,
 	IBetTickerFilterDataMarketName,
 } from './interfaces/bet-ticker-filter-data.interface'
-import { IBetsFilters } from './interfaces/bet-ticker-filters.interface'
+import { IBetsFilters, IMarketFilter } from './interfaces/bet-ticker-filters.interface'
 import { BetTickerResponseType, ChangeType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
 import { ILivePnlReq, ILivePnlRes } from './interfaces/live-pnl.interface'
 
@@ -248,9 +248,8 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			}
 		})
 
-		const eventBets = (betsRaw || []).filter((bet) => +bet.EVENT_ID === +filters.eventId)
+		// const eventBets = (betsRaw || []).filter((bet) => +bet.EVENT_ID === +filters.eventId)
 		let userStream = this.userStreams.get(streamKey)
-		this.logger.error('user-stream...', userStream)
 
 		if (!userStream) {
 			const sseOnConnectionDto = new SSEOnConnectionDto()
@@ -258,27 +257,18 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			sseOnConnectionDto.uniqueId = uniqueId
 			this.subscribeToBetTickerData(sseOnConnectionDto)
 			userStream = this.userStreams.get(streamKey)
+			this.logger.error(`Failed to initialize stream for ${streamKey}`)
 		}
-		if (userStream) {
-			const pnlPromises = eventBets.map((bet) =>
-				this.getLivePnl({
-					BETTING_TYPE: bet.BETTING_TYPE,
-					PROVIDER: bet.PROVIDER,
-					PROVIDER_ID: bet.PROVIDER_ID,
-					USER_ID: userId,
-					SELECTION_ID: bet.SELECTION_ID,
-					MARKET_ID: bet.MARKET_ID,
-				}),
-			)
 
-			const pnlResults = await Promise.all(pnlPromises)
-			const storedPnlValues = pnlResults.flatMap((res) => res.data?.result || [])
+		if (userStream) {
+			const allPnlUpdates = filters.marketPnlFilters ? await this.calculateMarketPNLs(userId, filters.marketPnlFilters) : []
+
 			userStream.next({
 				data: {
 					userId,
 					responseType: BetTickerResponseType.BETS,
 					bets: filteredBets,
-					initialPnls: storedPnlValues,
+					initialPnls: allPnlUpdates,
 					filterData: null,
 					changeType: ChangeType.ADD,
 				},
@@ -286,6 +276,68 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		}
 
 		return 'Filter applied successfully'
+	}
+
+	/**
+	 * Calculate PNL for a list of markets
+	 * @param userId
+	 * @param markets
+	 * @private
+	 */
+	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
+		const pnlPromises: Promise<ILivePnlRes[]>[] = []
+		for (const market of markets) {
+			pnlPromises.push(this.calculateSinglePNL(userId, market.MARKET_ID, market.BETTING_TYPE, market.PROVIDER_ID, market.PROVIDER))
+		}
+		const pnlResults = await Promise.all(pnlPromises)
+		return pnlResults.flat()
+	}
+
+	/**
+	 * Calculate PNL for a single market
+	 * @param userId
+	 * @param marketId
+	 * @param bettingType
+	 * @param providerId
+	 * @param provider
+	 * @private
+	 */
+	private async calculateSinglePNL(
+		userId: string,
+		marketId: string,
+		bettingType: string,
+		providerId: string,
+		provider: string = 'BF',
+	): Promise<ILivePnlRes[]> {
+		if (!marketId || !bettingType) {
+			this.logger.error('Invalid PNL request parameters:', { marketId, bettingType })
+			return []
+		}
+
+		const pnlRequest: ILivePnlReq = {
+			MARKET_ID: marketId,
+			SELECTION_ID: 0,
+			BETTING_TYPE: bettingType,
+			PROVIDER_ID: providerId || '0',
+			PROVIDER: provider,
+			USER_ID: userId,
+		}
+
+		try {
+			const res = await this.getLivePnl(pnlRequest)
+
+			if (!res?.data?.result?.length) {
+				return []
+			}
+
+			return res.data.result.map((item) => ({
+				...item,
+				MARKET_ID: marketId,
+			}))
+		} catch (error) {
+			this.logger.error(`PNL calculation failed for market ${marketId}:`, error)
+			return []
+		}
 	}
 
 	/**
@@ -386,7 +438,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @return {void} This method does not return a value but emits the filtered bet data to the dataToReturn$ observable.
 	 */
 	private sendToConcernedUser(bet: IBetTickerBet): void {
-		console.log('this is sendToConcernedUser' + JSON.stringify(bet))
 		// eslint-disable-next-line @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access
 		JSON.parse(JSON.stringify(bet)).forEach((bet: IBetTickerBet) => {
 			const userIds =
@@ -410,13 +461,17 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 						PROVIDER_ID: bet.PROVIDER_ID,
 						USER_ID: userId,
 					}).then((res) => {
-						console.log(res.data.result)
+						const enrichedPnlUpdate = res.data.result.map((item) => ({
+							...item,
+							marketId: bet.MARKET_ID,
+						}))
+
 						userStream.next({
 							data: {
 								userId,
 								bets: [],
 								filterData: null,
-								pnlUpdate: res.data.result,
+								pnlUpdate: enrichedPnlUpdate,
 								changeType: ChangeType.UPDATE,
 								responseType: BetTickerResponseType.PNL_UPDATE,
 							},
