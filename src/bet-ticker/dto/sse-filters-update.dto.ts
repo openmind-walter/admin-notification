@@ -1,6 +1,7 @@
 import { Transform } from 'class-transformer'
 import { IsOptional, IsString } from 'class-validator'
 
+import { parseMarketFilters } from '../../shared/utils/bet-ticker.utils'
 import { IMarketFilter } from '../interfaces/bet-ticker-filters.interface'
 
 export default class SseFiltersUpdateDto {
@@ -29,18 +30,6 @@ export default class SseFiltersUpdateDto {
 	eventId?: string | null
 
 	@IsOptional()
-	@Transform(({ value }) => {
-		try {
-			if (typeof value === 'string') {
-				// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-				const parsed = JSON.parse(value)
-				return Array.isArray(parsed) ? (parsed as IMarketFilter[]) : []
-			}
-			return Array.isArray(value) ? (value as IMarketFilter[]) : []
-		} catch (error) {
-			console.error(error)
-			return []
-		}
-	})
+	@Transform(({ value }) => parseMarketFilters(value))
 	marketPnlFilters?: IMarketFilter[] | null
 }

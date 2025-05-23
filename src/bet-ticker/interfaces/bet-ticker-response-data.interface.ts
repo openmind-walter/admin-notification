@@ -17,6 +17,7 @@ export enum BetTickerResponseType {
 	BETS = 'BETS',
 	BOTH = 'BOTH',
 	HEARTBEAT = 'HEARTBEAT',
+	INITIAL_PNLS = 'INITIAL_PNLS',
 	PNL_UPDATE = 'PNL_UPDATE',
 }
 

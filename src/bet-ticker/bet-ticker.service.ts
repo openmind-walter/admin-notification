@@ -106,6 +106,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		// Listen to all the database notification channels
 		await this.client.query(`LISTEN ${BET_TICKER_NOTIFICATION_KEY_NAME}`)
 	}
+
 	onModuleDestroy() {
 		console.log('BetTickerService shutting down. Cleaning up SSE streams...')
 		// eslint-disable-next-line @typescript-eslint/no-unused-vars
@@ -260,15 +261,26 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			this.logger.error(`Failed to initialize stream for ${streamKey}`)
 		}
 
-		if (userStream) {
+		if (userStream && filters.marketPnlFilters) {
 			const allPnlUpdates = filters.marketPnlFilters ? await this.calculateMarketPNLs(userId, filters.marketPnlFilters) : []
+			userStream.next({
+				data: {
+					userId,
+					responseType: BetTickerResponseType.INITIAL_PNLS,
+					bets: [],
+					initialPnls: allPnlUpdates,
+					filterData: null,
+					changeType: ChangeType.ADD,
+				},
+			})
+		}
 
+		if (userStream) {
 			userStream.next({
 				data: {
 					userId,
 					responseType: BetTickerResponseType.BETS,
 					bets: filteredBets,
-					initialPnls: allPnlUpdates,
 					filterData: null,
 					changeType: ChangeType.ADD,
 				},
