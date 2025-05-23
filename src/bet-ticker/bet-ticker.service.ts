@@ -18,7 +18,7 @@ import {
 } from './interfaces/bet-ticker-filter-data.interface'
 import { IBetsFilters, IMarketFilter } from './interfaces/bet-ticker-filters.interface'
 import { BetTickerResponseType, ChangeType, IBetTickerResponseData } from './interfaces/bet-ticker-response-data.interface'
-import { ILivePnlReq, ILivePnlRes } from './interfaces/live-pnl.interface'
+import { ILivePnlReq, ILivePnlRes, ISinglePNL } from './interfaces/live-pnl.interface'
 
 @Injectable()
 export class BetTickerService implements OnModuleInit, OnModuleDestroy {
@@ -299,7 +299,18 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
 		const pnlPromises: Promise<ILivePnlRes[]>[] = []
 		for (const market of markets) {
-			pnlPromises.push(this.calculateSinglePNL(userId, market.MARKET_ID, market.BETTING_TYPE, market.PROVIDER_ID, market.PROVIDER))
+			pnlPromises.push(
+				this.calculateSinglePNL({
+					data: {
+						userId,
+						marketId: market.MARKET_ID,
+						bettingType: market.BETTING_TYPE,
+						providerId: market.PROVIDER_ID,
+						provider: market.PROVIDER,
+						serviceId: market.SERVICE_ID,
+					},
+				}),
+			)
 		}
 		const pnlResults = await Promise.all(pnlPromises)
 		return pnlResults.flat()
@@ -314,13 +325,8 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @param provider
 	 * @private
 	 */
-	private async calculateSinglePNL(
-		userId: string,
-		marketId: string,
-		bettingType: string,
-		providerId: string,
-		provider: string = 'BF',
-	): Promise<ILivePnlRes[]> {
+	private async calculateSinglePNL({ data }: { data: ISinglePNL }): Promise<ILivePnlRes[]> {
+		const { userId, marketId, bettingType, providerId, provider = 'BF', serviceId } = data
 		if (!marketId || !bettingType) {
 			this.logger.error('Invalid PNL request parameters:', { marketId, bettingType })
 			return []
@@ -345,6 +351,8 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			return res.data.result.map((item) => ({
 				...item,
 				MARKET_ID: marketId,
+				SERVICE_ID: serviceId,
+				PROVIDER_ID: providerId,
 			}))
 		} catch (error) {
 			this.logger.error(`PNL calculation failed for market ${marketId}:`, error)

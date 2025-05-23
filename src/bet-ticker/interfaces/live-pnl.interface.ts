@@ -15,11 +15,11 @@ export interface ILivePnlRes {
 	SELECTION_ID: number
 }
 
-export interface IPnlData {
+export interface ISinglePNL {
+	userId: string
 	marketId: string
-	pnlData: Array<{
-		CHILD_PNL: string
-		RISK: string
-		SELECTION_NAME: string
-	}>
+	bettingType: string
+	providerId: string
+	provider: string
+	serviceId: string
 }

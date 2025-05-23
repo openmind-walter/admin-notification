@@ -13,4 +13,5 @@ export interface IMarketFilter {
 	BETTING_TYPE: string
 	PROVIDER_ID: string
 	PROVIDER: string
+	SERVICE_ID: string
 }
