@@ -19,6 +19,10 @@ export interface IBetTickerBet {
 	STAKE: string
 	USERNAME: string
 	USER_IDS: string
+	MATCHED_ON: string
+	SIZE_MATCHED: string
+	SIZE_LAPSED: string
+	SIZE_REMAINING: string
 	BETTING_TYPE: string
 	PROVIDER: string
 	PROVIDER_ID: string

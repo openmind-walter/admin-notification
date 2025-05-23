@@ -24,5 +24,6 @@ export enum BetTickerResponseType {
 export enum ChangeType {
 	ADD = 'ADD',
 	REMOVE = 'REMOVE',
+	MODIFY = 'MODIFY',
 	UPDATE = 'UPDATE',
 }

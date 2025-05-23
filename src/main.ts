@@ -25,7 +25,8 @@ async function bootstrap() {
 
 	// Enable CORS from allowed origins listed in .env
 	app.enableCors({
-		origin: configService.get('ALLOWED_ORIGINS') ? configService.get<string>('ALLOWED_ORIGINS').split(',') : false,
+		origin: '*',
+		//origin: configService.get('ALLOWED_ORIGINS') ? configService.get<string>('ALLOWED_ORIGINS').split(',') : false,
 	})
 
 	// Add an 'api' prefix to all controller routes
