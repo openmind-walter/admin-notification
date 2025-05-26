@@ -1,4 +1,8 @@
+import { Transform } from 'class-transformer'
 import { IsOptional, IsString } from 'class-validator'
+
+import { parseMarketFilters } from '../../shared/utils/bet-ticker.utils'
+import { IMarketFilter } from '../interfaces/bet-ticker-filters.interface'
 
 export default class SseFiltersUpdateDto {
 	@IsString()
@@ -20,4 +24,12 @@ export default class SseFiltersUpdateDto {
 	@IsString()
 	@IsOptional()
 	betStatus?: string | null
+
+	@IsString()
+	@IsOptional()
+	eventId?: string | null
+
+	@IsOptional()
+	@Transform(({ value }) => parseMarketFilters(value))
+	marketPnlFilters?: IMarketFilter[] | null
 }

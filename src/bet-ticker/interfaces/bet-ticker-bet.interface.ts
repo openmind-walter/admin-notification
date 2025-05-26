@@ -23,4 +23,7 @@ export interface IBetTickerBet {
 	SIZE_MATCHED: string
 	SIZE_LAPSED: string
 	SIZE_REMAINING: string
+	BETTING_TYPE: string
+	PROVIDER: string
+	PROVIDER_ID: string
 }
