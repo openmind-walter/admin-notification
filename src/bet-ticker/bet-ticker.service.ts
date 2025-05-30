@@ -348,7 +348,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			this.logger.error(`Failed to initialize stream for ${streamKey}`)
 		}
 
-		if (userStream && filters.marketPnlFilters) {
+		if (userStream && filters && filters.marketPnlFilters) {
 			const allPnlUpdates = filters.marketPnlFilters ? await this.calculateMarketPNLs(userId, filters.marketPnlFilters) : []
 			userStream.next({
 				data: {
@@ -384,6 +384,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	 * @private
 	 */
 	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
+		console.log(markets)
 		const pnlPromises: Promise<ILivePnlRes[]>[] = []
 		for (const market of markets) {
 			pnlPromises.push(
@@ -564,7 +565,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 				if (isUserIncluded) {
 					this.getLivePnl({
 						MARKET_ID: bet.MARKET_ID,
-						SELECTION_ID: bet.SELECTION_ID,
+						SELECTION_ID: 0,
 						BETTING_TYPE: bet.BETTING_TYPE,
 						PROVIDER: bet.PROVIDER,
 						PROVIDER_ID: bet.PROVIDER_ID,
@@ -572,13 +573,15 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 					}).then((res) => {
 						const enrichedPnlUpdate = res.data.result.map((item) => ({
 							...item,
-							marketId: bet.MARKET_ID,
+							MARKET_ID: bet.MARKET_ID,
+							PROVIDER_ID: bet.PROVIDER_ID,
+							SELECTION_ID: bet.SELECTION_ID,
 						}))
 
 						userStream.next({
 							data: {
 								userId,
-								bets: [],
+								bets: [bet],
 								filterData: null,
 								pnlUpdate: enrichedPnlUpdate,
 								changeType: ChangeType.UPDATE,
@@ -630,7 +633,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 							})
 						}
 					} else {
-						console.log('this is new filter added' + JSON.stringify(bet))
 						if (userStream && isUserIncluded) {
 							console.log('this is new filter added on userstream' + JSON.stringify(bet))
 							userStream.next({
