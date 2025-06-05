@@ -21,4 +21,5 @@ export interface IBetTickerFilterDataEventName {
 export interface IBetTickerFilterDataMarketName {
 	name: string
 	eventName: string
+	marketId: string
 }
