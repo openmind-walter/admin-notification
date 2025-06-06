@@ -2,10 +2,11 @@ import { Cache, CACHE_MANAGER } from '@nestjs/cache-manager'
 import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
+import Redis from 'ioredis'
 import { Client } from 'pg'
 import { Observable, Subject } from 'rxjs'
 
-import { BET_TICKER_NOTIFICATION_KEY_NAME, BET_TICKER_REDIS_KEY_NAME } from '../shared/constants/bet-ticker.constant'
+import { BET_TICKER_NOTIFICATION_KEY_NAME } from '../shared/constants/bet-ticker.constant'
 import { IApiResponse } from '../shared/interfaces/api-response.interface'
 import SSEOnConnectionDto from './dto/sse-on-connection.dto'
 import { IBetTickerBet } from './interfaces/bet-ticker-bet.interface'
@@ -22,57 +23,51 @@ import { ILivePnlReq, ILivePnlRes, ISinglePNL } from './interfaces/live-pnl.inte
 
 @Injectable()
 export class BetTickerService implements OnModuleInit, OnModuleDestroy {
-	/**
-	 * This will hold the filter data applied from the frontend.
-	 * The key is the user's ID.
-	 * The values is a Record object with filter type as key and filter value as value.
-	 */
 	filterData = new Map<string, IBetsFilters | null>()
-
-	/**
-	 * This will hold all the data that will then be filtered and returned to the frontend
-	 * based on the filter data.
-	 * @private
-	 */
 	private readonly userStreams = new Map<string, Subject<{ data: IBetTickerResponseData }>>()
-
-	/**
-	 * This is the postgres client object
-	 * @private
-	 */
 	private client: Client
-
 	private logger: Logger
 	private keepAliveInterval: NodeJS.Timeout
 	private idleCheckInterval: NodeJS.Timeout
 	private lastActivityTime = Date.now()
+	private redisClient: Redis
 
 	constructor(
 		@Inject(CACHE_MANAGER) private cacheManager: Cache,
 		private readonly configService: ConfigService,
 	) {
 		this.logger = new Logger('BetTickerService')
+		this.redisClient = new Redis(this.configService.get<string>('REDIS_BE2_URL'))
 	}
 
 	private touchActivity() {
 		this.lastActivityTime = Date.now()
 	}
 
-	/**
-	 * This will load all currently available bets into Redis
-	 */
 	async onModuleInit() {
 		try {
-			await this.cacheManager.del(BET_TICKER_REDIS_KEY_NAME)
-			this.logger.log(`Cleared Redis cache key: ${BET_TICKER_REDIS_KEY_NAME}`)
+			const keys = await this.redisClient.keys('bet_ticker_*')
+			if (keys.length > 0) {
+				await this.redisClient.del(keys)
+				this.logger.log(`Deleted all keys with pattern bet_ticker_* from Redis`)
+			} else {
+				this.logger.log(`No keys with pattern bet_ticker_* found in Redis`)
+			}
+
 			const betsResponse = await this.getAllBets()
 			const bets = betsResponse.data.result
-			await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, bets)
+			for (const bet of bets) {
+				const key = `bet_ticker_${bet.INTERNAL_BET_ID}`
+				await this.redisClient.set(key, JSON.stringify(bet))
+			}
+			this.logger.log(`Saved ${bets.length} bets individually in Redis`)
+			bets.length = 0
+			betsResponse.data.result = []
 
-			// Connect to the database and listen for notification(s)
 			this.client = new Client({
 				connectionString: this.configService.get<string>('DATABASE_URL'),
 			})
+
 			await this.client.connect()
 			this.keepAliveInterval = setInterval(() => {
 				;(async () => {
@@ -95,40 +90,54 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 							await this.lockBet(payload.INTERNAL_BET_ID.toString(), async () => {
 								const response = await this.getBetById(payload.INTERNAL_BET_ID.toString())
-								const bet = response.data.result
-
-								if (payload.STATUS === BetTickerDatabaseNotificationStatus.PENDING) {
-									this.logger.debug(`[PENDING] Adding pending bet to Redis: ${payload.INTERNAL_BET_ID}`)
-									await this.addToRedis(bet)
-									this.sendToConcernedUser(bet)
-								} else if (
-									payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED ||
-									payload.STATUS === BetTickerDatabaseNotificationStatus.CANCELLED ||
-									payload.STATUS === BetTickerDatabaseNotificationStatus.LAPSED ||
-									payload.STATUS === BetTickerDatabaseNotificationStatus.VOID
+								let bets = JSON.parse(JSON.stringify(response.data.result))
+								if (bets.length == 0) {
+									await new Promise((resolve) => setTimeout(resolve, 2000))
+									const response = await this.getBetById(payload.INTERNAL_BET_ID.toString())
+									bets = JSON.parse(JSON.stringify(response.data.result))
+								}
+								this.logger.debug(
+									`respont recieved from backedend bet get by Id ${payload.INTERNAL_BET_ID.toString()} : ${JSON.stringify(response.data)} `,
+								)
+								if (
+									bets.length == 0 &&
+									(payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED ||
+										payload.STATUS === BetTickerDatabaseNotificationStatus.CANCELLED ||
+										payload.STATUS === BetTickerDatabaseNotificationStatus.LAPSED ||
+										payload.STATUS === BetTickerDatabaseNotificationStatus.VOID)
 								) {
-									this.logger.debug(`[${payload.STATUS}] Removing bet from Redis: ${payload.INTERNAL_BET_ID}`)
+									const cachedBet = await this.getBetFromRedis(payload.INTERNAL_BET_ID.toString())
 
-									const betsRaw = await this.cacheManager.get<unknown>(BET_TICKER_REDIS_KEY_NAME)
-
-									/* eslint-disable @typescript-eslint/no-unsafe-return */
-									const flattenBets = (input: any[]): IBetTickerBet[] =>
-										input.flatMap((item) => (Array.isArray(item) ? flattenBets(item) : [item]))
-									const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw ?? [])))
-
-									const idx = flatBets.findIndex((b) => b.INTERNAL_BET_ID === payload.INTERNAL_BET_ID)
-									const betToRemove = flatBets[idx]
-
-									await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
-									if (betToRemove) {
-										this.removeFromConcernedUser(betToRemove)
+									if (cachedBet) {
+										this.logger.debug(`[${payload.STATUS}] Removing bet from Redis (found in Redis): ${cachedBet.INTERNAL_BET_ID}`)
+										await this.removeFromRedis(cachedBet.INTERNAL_BET_ID.toString())
+										this.removeFromConcernedUser(cachedBet)
+									} else {
+										this.logger.warn(`[${payload.STATUS}] Bet ${payload.INTERNAL_BET_ID} not found in Redis, nothing to remove.`)
 									}
-								} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.MATCHED) {
-									this.logger.debug(`[MATCHED] Replacing matched bet in Redis: ${payload.INTERNAL_BET_ID}`)
-									await this.removeFromRedis(payload.INTERNAL_BET_ID.toString())
-									await this.addToRedis(bet)
-									this.removeFromConcernedUser(bet)
-									this.sendToConcernedUser(bet)
+								}
+
+								for (const bet of bets) {
+									if (payload.STATUS === BetTickerDatabaseNotificationStatus.PENDING) {
+										this.logger.debug(`[PENDING] Adding pending bet to Redis: ${bet.INTERNAL_BET_ID}`)
+										await this.addToRedis(bet)
+										this.sendToConcernedUser(bet)
+									} else if (
+										payload.STATUS === BetTickerDatabaseNotificationStatus.SETTLED ||
+										payload.STATUS === BetTickerDatabaseNotificationStatus.CANCELLED ||
+										payload.STATUS === BetTickerDatabaseNotificationStatus.LAPSED ||
+										payload.STATUS === BetTickerDatabaseNotificationStatus.VOID
+									) {
+										this.logger.debug(`[${payload.STATUS}] Removing bet from Redis: ${bet.INTERNAL_BET_ID}`)
+										await this.removeFromRedis(bet.INTERNAL_BET_ID.toString())
+										this.removeFromConcernedUser(bet)
+									} else if (payload.STATUS === BetTickerDatabaseNotificationStatus.MATCHED) {
+										this.logger.debug(`[MATCHED] Replacing matched bet in Redis: ${bet.INTERNAL_BET_ID}`)
+										await this.removeFromRedis(bet.INTERNAL_BET_ID.toString())
+										await this.addToRedis(bet)
+										this.removeFromConcernedUser(bet)
+										this.sendToConcernedUser(bet)
+									}
 								}
 							})
 						}
@@ -138,7 +147,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 				})()
 			})
 
-			// Listen to all the database notification channels
 			await this.client.query(`LISTEN ${BET_TICKER_NOTIFICATION_KEY_NAME}`)
 		} catch (err) {
 			console.log(err)
@@ -178,10 +186,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		this.userStreams.clear()
 		this.filterData.clear()
 	}
-	/**
-	 * This function is responsible for the whole SSE response.
-	 * @param sseOnConnectionDto
-	 */
+
 	subscribeToBetTickerData(sseOnConnectionDto: SSEOnConnectionDto): Observable<{ data: IBetTickerResponseData }> {
 		console.log('this is subscribing to new ' + sseOnConnectionDto.uniqueId)
 		const { userId, uniqueId } = sseOnConnectionDto
@@ -211,58 +216,47 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private cleanupUserStream(streamKey: string): void {
 		const userStream = this.userStreams.get(streamKey)
 		if (userStream) {
-			userStream.complete() // Closes the stream
-			this.userStreams.delete(streamKey) // Removes from map
+			userStream.complete()
+			this.userStreams.delete(streamKey)
 			this.logger.log(`Cleaned up stale SSE connection for user ${streamKey}`)
 		}
 	}
 
-	/**
-	 * Initiate the filterData variable with an empty object using the userID provided.
-	 * @param userId
-	 */
 	private async onSSEConnection(userId: string, streamKey: string) {
 		this.filterData.set(userId, null)
-
 		try {
 			const [streamUserId] = streamKey.split('-')
+			let cursor = '0'
+			const batchSize = 20
 
-			const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-			const flattenBets = (input: any): IBetTickerBet[] => {
-				const result: IBetTickerBet[] = []
-
-				if (input == null) {
-					return result
-				}
-				if (Array.isArray(input)) {
-					input.forEach((item) => {
-						if (Array.isArray(item)) {
-							result.push(...flattenBets(item))
-						} else if (item && typeof item === 'object') {
-							result.push(item)
-						}
-					})
-				}
-
-				return result
+			const userStream = this.userStreams.get(streamKey)
+			if (!userStream) {
+				this.logger.warn(`No user stream found for key ${streamKey}`)
+				return
 			}
 
-			const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw)))
+			do {
+				const [nextCursor, keys] = await this.redisClient.scan(cursor, 'MATCH', 'bet_ticker_*', 'COUNT', batchSize)
+				cursor = nextCursor
+				if (keys.length === 0) continue
+				const betsJsonArray = await this.redisClient.mget(...keys)
+				const filteredBets: IBetTickerBet[] = []
 
-			const filteredBets = flatBets.filter((bet) => {
-				const userIds =
-					bet.USER_IDS?.replace(/[{}]/g, '')
-						.split(',')
-						.map((id) => id.trim()) || []
-				return userIds.includes(streamUserId)
-			})
+				for (const betJson of betsJsonArray) {
+					if (!betJson) continue
+					const bet: IBetTickerBet = JSON.parse(betJson)
+					const userIds =
+						bet.USER_IDS?.replace(/[{}]/g, '')
+							.split(',')
+							.map((id) => id.trim()) || []
+					if (userIds.includes(streamUserId)) {
+						filteredBets.push(bet)
+					}
+				}
 
-			const filterData: IBetTickerFilterData = this.generateFilterData(JSON.parse(JSON.stringify(filteredBets)))
-
-			console.log('this is on onSSEConnection ' + JSON.stringify(filteredBets))
-			const userStream = this.userStreams.get(streamKey)
-			if (userStream) {
-				setTimeout(() => {
+				if (filteredBets.length > 0) {
+					const filterData: IBetTickerFilterData = this.generateFilterData(JSON.parse(JSON.stringify(filteredBets)))
+					this.logger.log(`Sending incremental filter data to user ${streamUserId}: ${JSON.stringify(filterData)}`)
 					userStream.next({
 						data: {
 							userId: streamUserId,
@@ -272,117 +266,110 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 							changeType: ChangeType.ADD,
 						},
 					})
-				}, 1000)
-			}
+				}
+			} while (cursor !== '0')
 		} catch (err) {
-			this.logger.error(err)
+			this.logger.error('Error in onSSEConnection:', err)
 		}
 	}
 
-	/**
-	 * Update the filter data of the specified userId
-	 * @param userId
-	 * @param filters
-	 */
 	async updateFilters(userId: string, uniqueId: string, filters: IBetsFilters) {
 		const streamKey = `${uniqueId}`
 		this.filterData.set(streamKey, filters)
-		const betsRaw = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-		console.log('this is updateFilters' + JSON.stringify(betsRaw))
 
-		const flattenBets = (input: any): IBetTickerBet[] => {
-			const result: IBetTickerBet[] = []
+		try {
+			let cursor = '0'
+			const batchSize = 20
 
-			if (input == null) {
-				return result
+			let userStream = this.userStreams.get(streamKey)
+
+			if (!userStream) {
+				const sseOnConnectionDto = new SSEOnConnectionDto()
+				sseOnConnectionDto.userId = userId
+				sseOnConnectionDto.uniqueId = uniqueId
+				this.subscribeToBetTickerData(sseOnConnectionDto)
+				userStream = this.userStreams.get(streamKey)
+
+				if (!userStream) {
+					this.logger.error(`Failed to initialize stream for ${streamKey}`)
+					return 'Failed to initialize stream'
+				}
 			}
-			if (Array.isArray(input)) {
-				input.forEach((item) => {
-					if (Array.isArray(item)) {
-						result.push(...flattenBets(item))
-					} else if (item && typeof item === 'object') {
-						result.push(item)
-					}
+
+			// If market PNL filters are provided → send INITIAL_PNLS first
+			if (filters && filters.marketPnlFilters) {
+				const allPnlUpdates = await this.calculateMarketPNLs(userId, filters.marketPnlFilters)
+
+				userStream.next({
+					data: {
+						userId,
+						responseType: BetTickerResponseType.INITIAL_PNLS,
+						bets: [],
+						initialPnls: allPnlUpdates,
+						filterData: null,
+						changeType: ChangeType.ADD,
+					},
 				})
 			}
 
-			return result
+			do {
+				// Scan keys in batches
+				const [nextCursor, keys] = await this.redisClient.scan(cursor, 'MATCH', 'bet_ticker_*', 'COUNT', batchSize)
+				cursor = nextCursor
+
+				if (keys.length === 0) continue
+
+				const betsJsonArray = await this.redisClient.mget(...keys)
+
+				const filteredBets: IBetTickerBet[] = []
+				for (const betJson of betsJsonArray) {
+					if (!betJson) continue
+					const bet: IBetTickerBet = JSON.parse(betJson)
+					const userIds =
+						bet.USER_IDS?.replace(/[{}]/g, '')
+							.split(',')
+							.map((id) => id.trim()) || []
+
+					const userMatch = userIds.includes(userId)
+					const sportMatch = !filters.sportName || bet.SPORT_NAME === filters.sportName
+					const leagueMatch = !filters.leagueName || bet.LEAGUE_NAME === filters.leagueName
+					const eventMatch = !filters.eventName || bet.EVENT_NAME === filters.eventName
+					const marketMatch = !filters.marketName || bet.MARKET_NAME === filters.marketName
+
+					if (filters.betStatus === 'ALL') {
+						if (userMatch && sportMatch && leagueMatch && eventMatch && marketMatch) {
+							filteredBets.push(bet)
+						}
+					} else {
+						const statusMatch = bet.BET_STATUS === filters.betStatus
+						if (userMatch && sportMatch && leagueMatch && eventMatch && marketMatch && statusMatch) {
+							filteredBets.push(bet)
+						}
+					}
+				}
+
+				if (filteredBets.length > 0) {
+					this.logger.log(`Sending batch of ${filteredBets.length} bets to user ${userId}`)
+
+					userStream.next({
+						data: {
+							userId,
+							responseType: BetTickerResponseType.BETS,
+							bets: filteredBets,
+							filterData: null,
+							changeType: ChangeType.ADD,
+						},
+					})
+				}
+			} while (cursor !== '0')
+
+			return 'Filter applied successfully'
+		} catch (err) {
+			this.logger.error('Error in updateFilters:', err)
+			return 'Error applying filter'
 		}
-		const flatBets = flattenBets(JSON.parse(JSON.stringify(betsRaw)))
-
-		const filteredBets = flatBets.filter((bet) => {
-			const userIds =
-				bet.USER_IDS?.replace(/[{}]/g, '')
-					.split(',')
-					.map((id) => id.trim()) || []
-
-			if (filters.betStatus === 'ALL') {
-				return (
-					userIds.includes(userId) &&
-					bet.SPORT_NAME === filters.sportName &&
-					bet.LEAGUE_NAME === filters.leagueName &&
-					bet.EVENT_NAME === filters.eventName &&
-					bet.MARKET_NAME === filters.marketName
-				)
-			} else {
-				return (
-					userIds.includes(userId) &&
-					bet.SPORT_NAME === filters.sportName &&
-					bet.LEAGUE_NAME === filters.leagueName &&
-					bet.EVENT_NAME === filters.eventName &&
-					bet.MARKET_NAME === filters.marketName &&
-					bet.BET_STATUS === filters.betStatus
-				)
-			}
-		})
-
-		// const eventBets = (betsRaw || []).filter((bet) => +bet.EVENT_ID === +filters.eventId)
-		let userStream = this.userStreams.get(streamKey)
-
-		if (!userStream) {
-			const sseOnConnectionDto = new SSEOnConnectionDto()
-			sseOnConnectionDto.userId = userId
-			sseOnConnectionDto.uniqueId = uniqueId
-			this.subscribeToBetTickerData(sseOnConnectionDto)
-			userStream = this.userStreams.get(streamKey)
-			this.logger.error(`Failed to initialize stream for ${streamKey}`)
-		}
-
-		if (userStream && filters && filters.marketPnlFilters) {
-			const allPnlUpdates = filters.marketPnlFilters ? await this.calculateMarketPNLs(userId, filters.marketPnlFilters) : []
-			userStream.next({
-				data: {
-					userId,
-					responseType: BetTickerResponseType.INITIAL_PNLS,
-					bets: [],
-					initialPnls: allPnlUpdates,
-					filterData: null,
-					changeType: ChangeType.ADD,
-				},
-			})
-		}
-
-		if (userStream) {
-			userStream.next({
-				data: {
-					userId,
-					responseType: BetTickerResponseType.BETS,
-					bets: filteredBets,
-					filterData: null,
-					changeType: ChangeType.ADD,
-				},
-			})
-		}
-
-		return 'Filter applied successfully'
 	}
 
-	/**
-	 * Calculate PNL for a list of markets
-	 * @param userId
-	 * @param markets
-	 * @private
-	 */
 	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
 		console.log(markets)
 		const pnlPromises: Promise<ILivePnlRes[]>[] = []
@@ -404,15 +391,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		return pnlResults.flat()
 	}
 
-	/**
-	 * Calculate PNL for a single market
-	 * @param userId
-	 * @param marketId
-	 * @param bettingType
-	 * @param providerId
-	 * @param provider
-	 * @private
-	 */
 	private async calculateSinglePNL({ data }: { data: ISinglePNL }): Promise<ILivePnlRes[]> {
 		const { userId, marketId, bettingType, providerId, provider = 'BF', serviceId } = data
 		if (!marketId || !bettingType) {
@@ -448,10 +426,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
-	/**
-	 * Generate filter data by fetching unique values for all
-	 * @param bets
-	 */
 	private generateFilterData(bets: IBetTickerBet[]): IBetTickerFilterData {
 		const sportNames = new Set<string>()
 		const betStatuses = new Set<string>()
@@ -508,212 +482,186 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
-	/**
-	 * Get bets from the internal API
-	 */
 	private async getAllBets() {
 		return axios.get<IApiResponse<IBetTickerBet[]>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/betticker/bets`)
 	}
 
-	/**this is enters update filter data
-	 * Get bets from the internal API
-	 */
-	private async getBetById(betId: number | string) {
-		return axios.get<IApiResponse<IBetTickerBet>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/betticker/bet/${betId}`)
+	private async getBetById(betId: string) {
+		return axios.get<IApiResponse<any>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/betticker/bet/${betId}`)
 	}
 
-	/**
-	 * Get Live PNL from internal API
-	 */
 	private async getLivePnl(data: ILivePnlReq) {
 		return axios.post<IApiResponse<ILivePnlRes[]>>(`${this.configService.get<string>('API_SERVER_URL')}/v1/api/reports/live_detail`, data)
 	}
 
-	/**
-	 * Adds a bet to the Redis cache under the BET_TICKER_KEY_NAME key.
-	 *
-	 * @param {IBetTickerBet} bet - The bet object to be added to the Redis cache.
-	 * @return {Promise<void>} This method does not return a value.
-	 */
 	private async addToRedis(bet: IBetTickerBet): Promise<void> {
-		const existingBets = await this.cacheManager.get<IBetTickerBet[]>(BET_TICKER_REDIS_KEY_NAME)
-		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, [...existingBets, bet])
+		const key = `bet_ticker_${bet.INTERNAL_BET_ID}`
+		await this.redisClient.set(key, JSON.stringify(bet))
 	}
 
-	/**
-	 * Sends the provided bet information to the concerned user based on the applied filters.
-	 *
-	 * @param {IBetTickerBet} bet - The bet object containing information such as user IDs, sport name, league name, event name, market name, and bet status.
-	 * @return {void} This method does not return a value but emits the filtered bet data to the dataToReturn$ observable.
-	 */
+	private async removeFromRedis(internalBetId: string): Promise<void> {
+		const key = `bet_ticker_${internalBetId}`
+		await this.redisClient.del(key)
+	}
+
+	private async getBetFromRedis(betId: string): Promise<IBetTickerBet | null> {
+		const redisKey = `bet_ticker_${betId}`
+		const cachedValue = await this.cacheManager.get<string>(redisKey)
+		if (cachedValue) {
+			try {
+				const bet = JSON.parse(cachedValue) as IBetTickerBet
+				return bet
+			} catch (err) {
+				this.logger.error(`Error parsing Redis value for key ${redisKey}:`, err)
+				return null
+			}
+		} else {
+			this.logger.debug(`Bet not found in Redis for key ${redisKey}`)
+			return null
+		}
+	}
+
 	private sendToConcernedUser(bet: IBetTickerBet): void {
-		// eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-		const betArray: IBetTickerBet[] = Array.isArray(bet) ? JSON.parse(JSON.stringify(bet)) : [JSON.parse(JSON.stringify(bet))]
-		console.log('this is sendToConcernedUser' + JSON.stringify(bet))
-		betArray.forEach((bet: IBetTickerBet) => {
-			const userIds =
-				bet.USER_IDS?.replace(/[{}]/g, '')
-					.split(',')
-					.map((id) => id.trim()) || []
+		const clonedBet = JSON.parse(JSON.stringify(bet))
+		console.log('this is sendToConcernedUser ' + JSON.stringify(clonedBet))
 
-			this.userStreams.forEach((userStream, streamKey) => {
-				// eslint-disable-next-line @typescript-eslint/no-unused-vars
-				const [userId, uniqueId] = streamKey.split('-')
-				const filters = this.filterData.get(streamKey)
+		const userIds =
+			clonedBet.USER_IDS?.replace(/[{}]/g, '')
+				.split(',')
+				.map((id) => id.trim()) || []
 
-				const isUserIncluded = userIds.includes(userId)
+		this.userStreams.forEach((userStream, streamKey) => {
+			const [userId] = streamKey.split('-')
+			const filters = this.filterData.get(streamKey)
 
-				if (isUserIncluded) {
-					this.getLivePnl({
-						MARKET_ID: bet.MARKET_ID,
-						SELECTION_ID: 0,
-						BETTING_TYPE: bet.BETTING_TYPE,
-						PROVIDER: bet.PROVIDER,
-						PROVIDER_ID: bet.PROVIDER_ID,
-						USER_ID: userId,
-					}).then((res) => {
-						const enrichedPnlUpdate = res.data.result.map((item) => ({
-							...item,
-							MARKET_ID: bet.MARKET_ID,
-							PROVIDER_ID: bet.PROVIDER_ID,
-							SELECTION_ID: bet.SELECTION_ID,
-						}))
+			const isUserIncluded = userIds.includes(userId)
 
+			if (isUserIncluded) {
+				this.getLivePnl({
+					MARKET_ID: clonedBet.MARKET_ID,
+					SELECTION_ID: 0,
+					BETTING_TYPE: clonedBet.BETTING_TYPE,
+					PROVIDER: clonedBet.PROVIDER,
+					PROVIDER_ID: clonedBet.PROVIDER_ID,
+					USER_ID: userId,
+				}).then((res) => {
+					const enrichedPnlUpdate = res.data.result.map((item) => ({
+						...item,
+						MARKET_ID: clonedBet.MARKET_ID,
+						PROVIDER_ID: clonedBet.PROVIDER_ID,
+						SELECTION_ID: clonedBet.SELECTION_ID,
+					}))
+
+					userStream.next({
+						data: {
+							userId,
+							bets: [clonedBet],
+							filterData: null,
+							pnlUpdate: enrichedPnlUpdate,
+							changeType: ChangeType.UPDATE,
+							responseType: BetTickerResponseType.PNL_UPDATE,
+						},
+					})
+				})
+			}
+
+			if (filters && filters.betStatus === 'ALL') {
+				if (
+					isUserIncluded &&
+					clonedBet.SPORT_NAME === filters.sportName &&
+					clonedBet.LEAGUE_NAME === filters.leagueName &&
+					clonedBet.EVENT_NAME === filters.eventName &&
+					clonedBet.MARKET_NAME === filters.marketName
+				) {
+					if (userStream) {
 						userStream.next({
 							data: {
 								userId,
-								bets: [bet],
-								filterData: null,
-								pnlUpdate: enrichedPnlUpdate,
-								changeType: ChangeType.UPDATE,
-								responseType: BetTickerResponseType.PNL_UPDATE,
+								bets: [clonedBet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData([clonedBet]),
+								changeType: ChangeType.ADD,
 							},
 						})
-					})
+					}
 				}
-
-				if (filters && filters.betStatus === 'ALL') {
-					if (
-						isUserIncluded &&
-						bet.SPORT_NAME === filters.sportName &&
-						bet.LEAGUE_NAME === filters.leagueName &&
-						bet.EVENT_NAME === filters.eventName &&
-						bet.MARKET_NAME === filters.marketName
-					) {
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.ADD,
-								},
-							})
-						}
+			} else {
+				if (
+					filters &&
+					isUserIncluded &&
+					clonedBet.SPORT_NAME.trim() === filters.sportName.trim() &&
+					clonedBet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
+					clonedBet.EVENT_NAME.trim() === filters.eventName.trim() &&
+					clonedBet.MARKET_NAME.trim() === filters.marketName.trim() &&
+					clonedBet.BET_STATUS.trim() === filters.betStatus.trim()
+				) {
+					if (userStream) {
+						userStream.next({
+							data: {
+								userId,
+								bets: [clonedBet],
+								responseType: BetTickerResponseType.BOTH,
+								filterData: this.generateFilterData([clonedBet]),
+								changeType: ChangeType.ADD,
+							},
+						})
 					}
 				} else {
-					if (
-						filters &&
-						isUserIncluded &&
-						bet.SPORT_NAME.trim() === filters.sportName.trim() &&
-						bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
-						bet.EVENT_NAME.trim() === filters.eventName.trim() &&
-						bet.MARKET_NAME.trim() === filters.marketName.trim() &&
-						bet.BET_STATUS.trim() === filters.betStatus.trim()
-					) {
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BOTH,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.ADD,
-								},
-							})
-						}
-					} else {
-						if (userStream && isUserIncluded) {
-							console.log('this is new filter added on userstream' + JSON.stringify(bet))
-							userStream.next({
-								data: {
-									userId,
-									bets: [],
-									responseType: BetTickerResponseType.FILTERS,
-									filterData: this.generateFilterData(JSON.parse(JSON.stringify([bet]))),
-									changeType: ChangeType.ADD,
-								},
-							})
-						}
+					if (userStream && isUserIncluded) {
+						console.log('this is new filter added on userstream ' + JSON.stringify(clonedBet))
+						userStream.next({
+							data: {
+								userId,
+								bets: [],
+								responseType: BetTickerResponseType.FILTERS,
+								filterData: this.generateFilterData([clonedBet]),
+								changeType: ChangeType.ADD,
+							},
+						})
 					}
 				}
-			})
+			}
 		})
 	}
 
-	/**
-	 * Removes a bet from the users' filtered data based on their filters.
-	 * @param betId bet ID of the bet to be removed
-	 * @return {Promise<void>} This method does not return a value.
-	 */
-	private async removeFromRedis(betId: string): Promise<void> {
-		const existingBets = await this.cacheManager.get<any[]>(BET_TICKER_REDIS_KEY_NAME)
+	private removeFromConcernedUser(bet: IBetTickerBet) {
+		const clonedBet = JSON.parse(JSON.stringify(bet))
 
-		if (!Array.isArray(existingBets)) {
-			console.warn('Bets data is not an array.')
-			return
-		}
-		/* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-return */
-		const flatBets: IBetTickerBet[] = existingBets.flatMap((item) => (Array.isArray(item) ? item : [item]))
-		const updatedBets = flatBets.filter((bet) => bet.INTERNAL_BET_ID.toString() !== betId)
-		await this.cacheManager.set(BET_TICKER_REDIS_KEY_NAME, updatedBets)
-	}
+		console.log('this is the removeFromConcernedUser: ' + JSON.stringify(clonedBet))
 
-	/**
-	 * Removes a bet from the users' filtered data based on their filters.
-	 * @param bet The bet to be removed
-	 */
-	private removeFromConcernedUser(bet: IBetTickerBet | IBetTickerBet[]) {
-		const betArray: IBetTickerBet[] = Array.isArray(bet) ? JSON.parse(JSON.stringify(bet)) : [JSON.parse(JSON.stringify(bet))]
+		const userIds =
+			clonedBet.USER_IDS?.replace(/[{}]/g, '')
+				.split(',')
+				.map((id) => id.trim()) || []
 
-		console.log('this is the removeFromConcernedUser: ' + JSON.stringify(betArray))
+		this.userStreams.forEach((userStream, streamKey) => {
+			const [userId] = streamKey.split('-')
+			const filters = this.filterData.get(streamKey)
 
-		betArray.forEach((bet: IBetTickerBet) => {
-			const userIds =
-				bet.USER_IDS?.replace(/[{}]/g, '')
-					.split(',')
-					.map((id) => id.trim()) || []
+			const isUserIncluded = userIds.includes(userId)
 
-			this.userStreams.forEach((userStream, streamKey) => {
-				const [userId] = streamKey.split('-')
-				const filters = this.filterData.get(streamKey)
-
-				const isUserIncluded = userIds.includes(userId)
-
-				if (filters) {
-					if (
-						isUserIncluded &&
-						bet.SPORT_NAME === filters.sportName &&
-						bet.LEAGUE_NAME === filters.leagueName &&
-						bet.EVENT_NAME === filters.eventName &&
-						bet.MARKET_NAME === filters.marketName
-					) {
-						console.log('entered removeFromConcernedUser for userId:', userId)
-						if (userStream) {
-							userStream.next({
-								data: {
-									userId,
-									bets: [bet],
-									responseType: BetTickerResponseType.BETS,
-									filterData: null,
-									changeType: ChangeType.REMOVE,
-								},
-							})
-						}
+			if (filters) {
+				if (
+					isUserIncluded &&
+					clonedBet.SPORT_NAME === filters.sportName &&
+					clonedBet.LEAGUE_NAME === filters.leagueName &&
+					clonedBet.EVENT_NAME === filters.eventName &&
+					clonedBet.MARKET_NAME === filters.marketName
+				) {
+					console.log('entered removeFromConcernedUser for userId:', userId)
+					if (userStream) {
+						userStream.next({
+							data: {
+								userId,
+								bets: [clonedBet],
+								responseType: BetTickerResponseType.BETS,
+								filterData: null,
+								changeType: ChangeType.REMOVE,
+							},
+						})
 					}
 				}
-			})
+			}
 		})
 	}
 }
