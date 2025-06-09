@@ -434,35 +434,49 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		const league: IBetTickerFilterDataLeagueName[] = []
 		const seen = new Set<string>()
 
+		// a map to track which paths actually have bets
+		const validPaths = new Map<string, boolean>()
+
 		const processBet = (bet: IBetTickerBet) => {
-			sportNames.add(bet.SPORT_NAME)
+			const sportKey = bet.SPORT_NAME
+			const leagueKey = `${bet.SPORT_NAME}|${bet.LEAGUE_NAME}`
+			const eventKey = `${bet.SPORT_NAME}|${bet.LEAGUE_NAME}|${bet.EVENT_NAME}`
+			const marketKey = `${bet.SPORT_NAME}|${bet.LEAGUE_NAME}|${bet.EVENT_NAME}|${bet.MARKET_NAME}`
+
+			validPaths.set(sportKey, true)
+			validPaths.set(leagueKey, true)
+			validPaths.set(eventKey, true)
+			validPaths.set(marketKey, true)
+
 			betStatuses.add(bet.BET_STATUS)
+
 			const eventName = bet.EVENT_NAME
 			const eventId = bet.EVENT_ID
 			const marketId = bet.MARKET_ID
 			const marketName = bet.MARKET_NAME
-			const marketuniqueKey = `${eventName}::${marketName}`
+			const marketUniqueKey = `${eventName}::${marketName}`
 
 			const leagueName = bet.LEAGUE_NAME
 			const sportName = bet.SPORT_NAME
-			const leagueuniqueKey = `${leagueName}::${sportName}`
+			const leagueUniqueKey = `${leagueName}::${sportName}`
+			const eventUniqueKey = `${eventName}::${leagueName}`
 
-			const eventuniqueKey = `${eventName}::${leagueName}`
-
-			if (!seen.has(marketuniqueKey)) {
-				seen.add(marketuniqueKey)
-				market.push({ name: marketName, eventName, marketId: marketId })
+			if (!seen.has(marketUniqueKey) && validPaths.get(marketKey)) {
+				seen.add(marketUniqueKey)
+				market.push({ name: marketName, eventName, marketId })
 			}
 
-			if (!seen.has(leagueuniqueKey)) {
-				seen.add(leagueuniqueKey)
+			if (!seen.has(leagueUniqueKey)) {
+				seen.add(leagueUniqueKey)
 				league.push({ name: leagueName, sportName })
 			}
 
-			if (!seen.has(eventuniqueKey)) {
-				seen.add(eventuniqueKey)
+			if (!seen.has(eventUniqueKey)) {
+				seen.add(eventUniqueKey)
 				event.push({ name: eventName, leagueName, sportName, eventId })
 			}
+
+			sportNames.add(sportName)
 		}
 
 		bets.forEach((bet) => {
@@ -473,11 +487,25 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			}
 		})
 
+		// filter out any items that don't have complete paths with bets
+		const filteredLeague = league.filter((l) => validPaths.has(`${l.sportName}|${l.name}`))
+
+		const filteredEvent = event.filter((e) => validPaths.has(`${e.sportName}|${e.leagueName}|${e.name}`))
+
+		const filteredMarket = market.filter((m) => {
+			const event = filteredEvent.find((e) => e.name === m.eventName)
+			if (!event) return false
+			return validPaths.has(`${event.sportName}|${event.leagueName}|${event.name}|${m.name}`)
+		})
+
+		// Filter sports to only those with valid leagues
+		const filteredSports = Array.from(sportNames).filter((sportName) => filteredLeague.some((l) => l.sportName === sportName))
+
 		return {
-			sportNames: Array.from(sportNames),
-			leagueNames: league,
-			eventNames: event,
-			marketNames: market,
+			sportNames: filteredSports,
+			leagueNames: filteredLeague,
+			eventNames: filteredEvent,
+			marketNames: filteredMarket,
 			betStatuses: Array.from(betStatuses),
 		}
 	}
