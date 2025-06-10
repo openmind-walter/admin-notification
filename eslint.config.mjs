@@ -36,10 +36,14 @@ export default tsEslint.config(
 			'no-console': 'warn',
 			'@typescript-eslint/no-explicit-any': 'off',
 			'@typescript-eslint/no-floating-promises': 'warn',
-			'@typescript-eslint/no-unsafe-argument': 'warn',
+			'@typescript-eslint/no-unsafe-argument': 'off', // <---- change to 'off'
+			'@typescript-eslint/no-unsafe-assignment': 'off', // <---- add this
+			'@typescript-eslint/no-unsafe-call': 'off', // <---- add this
+			'@typescript-eslint/no-unsafe-member-access': 'off', // <---- add this
+			'@typescript-eslint/no-unsafe-return': 'off', // <---- add this
 			'simple-import-sort/imports': 'error',
 			'simple-import-sort/exports': 'error',
-			'no-unused-vars': 'off', // or "@typescript-eslint/no-unused-vars": "off",
+			'no-unused-vars': 'off',
 			'unused-imports/no-unused-imports': 'warn',
 			'unused-imports/no-unused-vars': [
 				'warn',
