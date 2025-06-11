@@ -371,7 +371,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
-		console.log(markets)
 		const pnlPromises: Promise<ILivePnlRes[]>[] = []
 		for (const market of markets) {
 			pnlPromises.push(
@@ -549,6 +548,35 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
+	private sendPnlUpdate(userStream: Subject<{ data: IBetTickerResponseData }>, userId: string, bet: IBetTickerBet) {
+		return this.getLivePnl({
+			MARKET_ID: bet.MARKET_ID,
+			SELECTION_ID: 0,
+			BETTING_TYPE: bet.BETTING_TYPE,
+			PROVIDER: bet.PROVIDER,
+			PROVIDER_ID: bet.PROVIDER_ID,
+			USER_ID: userId,
+		}).then((res) => {
+			const enrichedPnlUpdate = res.data.result.map((item) => ({
+				...item,
+				MARKET_ID: bet.MARKET_ID,
+				PROVIDER_ID: bet.PROVIDER_ID,
+				SELECTION_ID: bet.SELECTION_ID,
+			}))
+
+			userStream.next({
+				data: {
+					userId,
+					bets: [bet],
+					filterData: this.generateFilterData([bet]),
+					pnlUpdate: enrichedPnlUpdate,
+					changeType: ChangeType.UPDATE,
+					responseType: BetTickerResponseType.PNL_UPDATE,
+				},
+			})
+		})
+	}
+
 	private sendToConcernedUser(bet: IBetTickerBet): void {
 		const clonedBet = JSON.parse(JSON.stringify(bet))
 		console.log('this is sendToConcernedUser ' + JSON.stringify(clonedBet))
@@ -563,35 +591,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			const filters = this.filterData.get(streamKey)
 
 			const isUserIncluded = userIds.includes(userId)
-
-			if (isUserIncluded) {
-				this.getLivePnl({
-					MARKET_ID: clonedBet.MARKET_ID,
-					SELECTION_ID: 0,
-					BETTING_TYPE: clonedBet.BETTING_TYPE,
-					PROVIDER: clonedBet.PROVIDER,
-					PROVIDER_ID: clonedBet.PROVIDER_ID,
-					USER_ID: userId,
-				}).then((res) => {
-					const enrichedPnlUpdate = res.data.result.map((item) => ({
-						...item,
-						MARKET_ID: clonedBet.MARKET_ID,
-						PROVIDER_ID: clonedBet.PROVIDER_ID,
-						SELECTION_ID: clonedBet.SELECTION_ID,
-					}))
-
-					userStream.next({
-						data: {
-							userId,
-							bets: [clonedBet],
-							filterData: null,
-							pnlUpdate: enrichedPnlUpdate,
-							changeType: ChangeType.UPDATE,
-							responseType: BetTickerResponseType.PNL_UPDATE,
-						},
-					})
-				})
-			}
 
 			if (filters && filters.betStatus === 'ALL') {
 				if (
@@ -646,6 +645,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 								changeType: ChangeType.ADD,
 							},
 						})
+						this.sendPnlUpdate(userStream, userId, clonedBet).then(() => {})
 					}
 				}
 			}
