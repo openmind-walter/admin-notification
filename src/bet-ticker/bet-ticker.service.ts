@@ -1,5 +1,4 @@
-import { Cache, CACHE_MANAGER } from '@nestjs/cache-manager'
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
 import Redis from 'ioredis'
@@ -32,10 +31,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private lastActivityTime = Date.now()
 	private redisClient: Redis
 
-	constructor(
-		@Inject(CACHE_MANAGER) private cacheManager: Cache,
-		private readonly configService: ConfigService,
-	) {
+	constructor(private readonly configService: ConfigService) {
 		this.logger = new Logger('BetTickerService')
 		this.redisClient = new Redis(this.configService.get<string>('REDIS_BE2_URL'))
 	}
@@ -533,7 +529,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 	private async getBetFromRedis(betId: string): Promise<IBetTickerBet | null> {
 		const redisKey = `bet_ticker_${betId}`
-		const cachedValue = await this.cacheManager.get<string>(redisKey)
+		const cachedValue = await this.redisClient.get(redisKey)
 		if (cachedValue) {
 			try {
 				const bet = JSON.parse(cachedValue) as IBetTickerBet

@@ -1,7 +1,5 @@
-import { createKeyv } from '@keyv/redis'
-import { CacheModule } from '@nestjs/cache-manager'
 import { Logger, MiddlewareConsumer, Module, NestModule, RequestMethod } from '@nestjs/common'
-import { ConfigModule, ConfigService } from '@nestjs/config'
+import { ConfigModule } from '@nestjs/config'
 import { APP_FILTER } from '@nestjs/core'
 
 import AppController from './app.controller'
@@ -12,16 +10,6 @@ import { AuthMiddleware } from './shared/middlewares/forward.middleware'
 
 @Module({
 	imports: [
-		CacheModule.registerAsync({
-			isGlobal: true,
-			imports: [ConfigModule],
-			inject: [ConfigService],
-			useFactory: (config: ConfigService) => {
-				return {
-					stores: [createKeyv(config.get<string>('REDIS_BE2_URL'))],
-				}
-			},
-		}),
 		ConfigModule.forRoot({ isGlobal: true, expandVariables: true }),
 		// ThrottlerModule.forRootAsync({
 		// 	imports: [ConfigModule],
