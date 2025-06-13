@@ -1,5 +1,4 @@
-import { Cache, CACHE_MANAGER } from '@nestjs/cache-manager'
-import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common'
 import { ConfigService } from '@nestjs/config'
 import axios from 'axios'
 import Redis from 'ioredis'
@@ -32,10 +31,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private lastActivityTime = Date.now()
 	private redisClient: Redis
 
-	constructor(
-		@Inject(CACHE_MANAGER) private cacheManager: Cache,
-		private readonly configService: ConfigService,
-	) {
+	constructor(private readonly configService: ConfigService) {
 		this.logger = new Logger('BetTickerService')
 		this.redisClient = new Redis(this.configService.get<string>('REDIS_BE2_URL'))
 	}
@@ -371,7 +367,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	}
 
 	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
-		console.log(markets)
 		const pnlPromises: Promise<ILivePnlRes[]>[] = []
 		for (const market of markets) {
 			pnlPromises.push(
@@ -534,7 +529,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 	private async getBetFromRedis(betId: string): Promise<IBetTickerBet | null> {
 		const redisKey = `bet_ticker_${betId}`
-		const cachedValue = await this.cacheManager.get<string>(redisKey)
+		const cachedValue = await this.redisClient.get(redisKey)
 		if (cachedValue) {
 			try {
 				const bet = JSON.parse(cachedValue) as IBetTickerBet
@@ -547,6 +542,35 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			this.logger.debug(`Bet not found in Redis for key ${redisKey}`)
 			return null
 		}
+	}
+
+	private sendPnlUpdate(userStream: Subject<{ data: IBetTickerResponseData }>, userId: string, bet: IBetTickerBet) {
+		return this.getLivePnl({
+			MARKET_ID: bet.MARKET_ID,
+			SELECTION_ID: 0,
+			BETTING_TYPE: bet.BETTING_TYPE,
+			PROVIDER: bet.PROVIDER,
+			PROVIDER_ID: bet.PROVIDER_ID,
+			USER_ID: userId,
+		}).then((res) => {
+			const enrichedPnlUpdate = res.data.result.map((item) => ({
+				...item,
+				MARKET_ID: bet.MARKET_ID,
+				PROVIDER_ID: bet.PROVIDER_ID,
+				SELECTION_ID: bet.SELECTION_ID,
+			}))
+
+			userStream.next({
+				data: {
+					userId,
+					bets: [bet],
+					filterData: this.generateFilterData([bet]),
+					pnlUpdate: enrichedPnlUpdate,
+					changeType: ChangeType.UPDATE,
+					responseType: BetTickerResponseType.PNL_UPDATE,
+				},
+			})
+		})
 	}
 
 	private sendToConcernedUser(bet: IBetTickerBet): void {
@@ -563,35 +587,6 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 			const filters = this.filterData.get(streamKey)
 
 			const isUserIncluded = userIds.includes(userId)
-
-			if (isUserIncluded) {
-				this.getLivePnl({
-					MARKET_ID: clonedBet.MARKET_ID,
-					SELECTION_ID: 0,
-					BETTING_TYPE: clonedBet.BETTING_TYPE,
-					PROVIDER: clonedBet.PROVIDER,
-					PROVIDER_ID: clonedBet.PROVIDER_ID,
-					USER_ID: userId,
-				}).then((res) => {
-					const enrichedPnlUpdate = res.data.result.map((item) => ({
-						...item,
-						MARKET_ID: clonedBet.MARKET_ID,
-						PROVIDER_ID: clonedBet.PROVIDER_ID,
-						SELECTION_ID: clonedBet.SELECTION_ID,
-					}))
-
-					userStream.next({
-						data: {
-							userId,
-							bets: [clonedBet],
-							filterData: null,
-							pnlUpdate: enrichedPnlUpdate,
-							changeType: ChangeType.UPDATE,
-							responseType: BetTickerResponseType.PNL_UPDATE,
-						},
-					})
-				})
-			}
 
 			if (filters && filters.betStatus === 'ALL') {
 				if (
@@ -646,6 +641,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 								changeType: ChangeType.ADD,
 							},
 						})
+						this.sendPnlUpdate(userStream, userId, clonedBet).then(() => {})
 					}
 				}
 			}
