@@ -330,7 +330,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 					const sportMatch = !filters.sportName || bet.SPORT_NAME === filters.sportName
 					const leagueMatch = !filters.leagueName || bet.LEAGUE_NAME === filters.leagueName
 					const eventMatch = !filters.eventName || bet.EVENT_NAME === filters.eventName
-					const marketMatch = !filters.marketName || bet.MARKET_NAME === filters.marketName
+					const marketMatch = !filters.marketName || filters.marketName === 'ALL' || bet.MARKET_NAME === filters.marketName
 
 					if (filters.betStatus === 'ALL') {
 						if (userMatch && sportMatch && leagueMatch && eventMatch && marketMatch) {
@@ -544,129 +544,109 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		}
 	}
 
-	private async getPnlData(userId: string, bet: IBetTickerBet): Promise<any[]> {
-		const res = await this.getLivePnl({
-			MARKET_ID: bet.MARKET_ID,
-			SELECTION_ID: 0,
-			BETTING_TYPE: bet.BETTING_TYPE,
-			PROVIDER: bet.PROVIDER,
-			PROVIDER_ID: bet.PROVIDER_ID,
-			USER_ID: userId,
-		})
-
-		return res.data.result.map((item) => ({
-			...item,
-			MARKET_ID: bet.MARKET_ID,
-			PROVIDER_ID: bet.PROVIDER_ID,
-			SELECTION_ID: bet.SELECTION_ID,
-		}))
-	}
-
-	private async sendToConcernedUser(bet: IBetTickerBet): Promise<void> {
+	private sendToConcernedUser(bet: IBetTickerBet): void {
 		const clonedBet = JSON.parse(JSON.stringify(bet))
-		const userIds = this.extractUserIds(clonedBet)
+		console.log('this is sendToConcernedUser ' + JSON.stringify(clonedBet))
 
-		// Phase 1: Send ALL filter data first (synchronously)
-		const pnlUpdateTargets = this.sendFilterDataToAllUsers(clonedBet, userIds)
-
-		// Phase 2: Send PNL updates only after all filter data is sent
-		await this.sendPnlUpdatesToTargets(pnlUpdateTargets, clonedBet)
-	}
-
-	private extractUserIds(bet: IBetTickerBet): string[] {
-		return (
-			bet.USER_IDS?.replace(/[{}]/g, '')
+		const userIds =
+			clonedBet.USER_IDS?.replace(/[{}]/g, '')
 				.split(',')
 				.map((id) => id.trim()) || []
-		)
-	}
-
-	private sendFilterDataToAllUsers(bet: IBetTickerBet, userIds: string[]) {
-		const pnlUpdateTargets: { userStream: Subject<any>; userId: string }[] = []
 
 		this.userStreams.forEach((userStream, streamKey) => {
 			const [userId] = streamKey.split('-')
-			if (!userStream || userStream.closed || !userIds.includes(userId)) return
-
 			const filters = this.filterData.get(streamKey)
-			const filterData = this.generateFilterData([bet])
+			const isUserIncluded = userIds.includes(userId)
 
-			// Always send filter data immediately
-			if (this.shouldSendBoth(filters, bet)) {
-				console.log('shouldSendBoth:if ----', bet)
-				userStream.next({
-					data: {
-						userId,
-						bets: [bet],
-						responseType: BetTickerResponseType.BOTH,
-						filterData,
-						changeType: ChangeType.ADD,
-					},
-				})
-				pnlUpdateTargets.push({ userStream, userId })
-			} else {
-				console.log('shouldSendBoth:else ----', bet)
-				userStream.next({
-					data: {
-						userId,
-						bets: [],
-						responseType: BetTickerResponseType.FILTERS,
-						filterData,
-						changeType: ChangeType.ADD,
-					},
-				})
-				pnlUpdateTargets.push({ userStream, userId })
-			}
+			if (!isUserIncluded || !userStream) return
+
+			// 1. Send PNL update asynchronously without blocking
+			this.sendPnlUpdate(userId, userStream, clonedBet)
+
+			// 2. Process filter conditions and send appropriate data
+			this.processFilterConditions(userId, userStream, clonedBet, filters)
 		})
-
-		return pnlUpdateTargets
 	}
 
-	private shouldSendBoth(filters: IBetsFilters | undefined, bet: IBetTickerBet): boolean {
-		if (!filters) return false
-
-		if (filters.betStatus === 'ALL') {
-			return (
-				bet.SPORT_NAME === filters.sportName &&
-				bet.LEAGUE_NAME === filters.leagueName &&
-				bet.EVENT_NAME === filters.eventName &&
-				bet.MARKET_NAME === filters.marketName
-			)
-		}
-
-		return (
-			bet.SPORT_NAME.trim() === filters.sportName.trim() &&
-			bet.LEAGUE_NAME.trim() === filters.leagueName.trim() &&
-			bet.EVENT_NAME.trim() === filters.eventName.trim() &&
-			bet.MARKET_NAME.trim() === filters.marketName.trim() &&
-			bet.BET_STATUS.trim() === filters.betStatus.trim()
-		)
-	}
-
-	private async sendPnlUpdatesToTargets(targets: { userStream: Subject<any>; userId: string }[], bet: IBetTickerBet) {
-		if (targets.length === 0) return
-
+	private async sendPnlUpdate(userId: string, userStream: Subject<any>, bet: IBetTickerBet) {
 		try {
-			const pnlData = await this.getPnlData(targets[0].userId, bet)
-			const filterData = this.generateFilterData([bet])
+			const res = await this.getLivePnl({
+				MARKET_ID: bet.MARKET_ID,
+				SELECTION_ID: 0,
+				BETTING_TYPE: bet.BETTING_TYPE,
+				PROVIDER: bet.PROVIDER,
+				PROVIDER_ID: bet.PROVIDER_ID,
+				USER_ID: userId,
+			})
 
-			targets.forEach(({ userStream, userId }) => {
-				if (!userStream.closed) {
-					console.log('PNL calculation :----------', pnlData)
-					userStream.next({
-						data: {
-							userId,
-							bets: [bet],
-							filterData,
-							pnlUpdate: pnlData,
-							changeType: ChangeType.UPDATE,
-							responseType: BetTickerResponseType.PNL_UPDATE,
-						},
-					})
-				}
+			const enrichedPnlUpdate = res.data.result.map((item) => ({
+				...item,
+				MARKET_ID: bet.MARKET_ID,
+				PROVIDER_ID: bet.PROVIDER_ID,
+				SELECTION_ID: bet.SELECTION_ID,
+			}))
+
+			userStream.next({
+				data: {
+					userId,
+					bets: [bet],
+					filterData: null,
+					pnlUpdate: enrichedPnlUpdate,
+					changeType: ChangeType.UPDATE,
+					responseType: BetTickerResponseType.PNL_UPDATE,
+				},
 			})
 		} catch (error) {
-			console.error('Failed to send PNL updates:', error)
+			this.logger.error('Error sending PNL update:', error)
+		}
+	}
+
+	private processFilterConditions(userId: string, userStream: Subject<any>, bet: IBetTickerBet, filters?: IBetsFilters) {
+		if (!filters) {
+			// Send filter data when no specific filters are set
+			userStream.next({
+				data: {
+					userId,
+					bets: [],
+					responseType: BetTickerResponseType.FILTERS,
+					filterData: this.generateFilterData([bet]),
+					changeType: ChangeType.ADD,
+				},
+			})
+			return
+		}
+
+		const marketMatch = !filters.marketName || filters.marketName === 'ALL' || bet.MARKET_NAME === filters.marketName
+
+		const statusMatch = filters.betStatus === 'ALL' || bet.BET_STATUS === filters.betStatus
+
+		const sportMatch = !filters.sportName || bet.SPORT_NAME === filters.sportName
+
+		const leagueMatch = !filters.leagueName || bet.LEAGUE_NAME === filters.leagueName
+
+		const eventMatch = !filters.eventName || bet.EVENT_NAME === filters.eventName
+
+		if (sportMatch && leagueMatch && eventMatch && marketMatch && statusMatch) {
+			userStream.next({
+				data: {
+					userId,
+					bets: [bet],
+					responseType: BetTickerResponseType.BOTH,
+					filterData: this.generateFilterData([bet]),
+					changeType: ChangeType.ADD,
+				},
+			})
+		} else {
+			// Send filter data when bet doesn't match current filters
+			userStream.next({
+				data: {
+					userId,
+					bets: [],
+					responseType: BetTickerResponseType.FILTERS,
+					filterData: this.generateFilterData([bet]),
+					changeType: ChangeType.ADD,
+				},
+			})
 		}
 	}
 
