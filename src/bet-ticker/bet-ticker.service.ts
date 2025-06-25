@@ -603,7 +603,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		try {
 			const res = await this.getLivePnl({
 				MARKET_ID: bet.MARKET_ID,
-				SELECTION_ID: bet.SELECTION_ID ?? 0,
+				SELECTION_ID: bet.BETTING_TYPE === 'LINE' ? bet.SELECTION_ID : 0,
 				BETTING_TYPE: bet.BETTING_TYPE,
 				PROVIDER: bet.PROVIDER,
 				PROVIDER_ID: bet.PROVIDER_ID,
