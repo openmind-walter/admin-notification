@@ -22,4 +22,5 @@ export interface ISinglePNL {
 	providerId: string
 	provider: string
 	serviceId: string
+	selectionId: number
 }
