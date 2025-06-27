@@ -14,4 +14,5 @@ export interface IMarketFilter {
 	PROVIDER_ID: string
 	PROVIDER: string
 	SERVICE_ID: string
+	SELECTION_ID: number
 }

@@ -369,25 +369,48 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private async calculateMarketPNLs(userId: string, markets: IMarketFilter[]): Promise<ILivePnlRes[]> {
 		const pnlPromises: Promise<ILivePnlRes[]>[] = []
 		for (const market of markets) {
-			pnlPromises.push(
-				this.calculateSinglePNL({
-					data: {
-						userId,
-						marketId: market.MARKET_ID,
-						bettingType: market.BETTING_TYPE,
-						providerId: market.PROVIDER_ID,
-						provider: market.PROVIDER,
-						serviceId: market.SERVICE_ID,
-					},
-				}),
-			)
+			const selectionIds = this.normalizeSelectionIds(market.SELECTION_ID)
+
+			if (selectionIds.length === 0) {
+				pnlPromises.push(
+					this.calculateSinglePNL({
+						data: {
+							userId,
+							marketId: market.MARKET_ID,
+							bettingType: market.BETTING_TYPE,
+							providerId: market.PROVIDER_ID,
+							provider: market.PROVIDER,
+							serviceId: market.SERVICE_ID,
+							selectionId: 0,
+						},
+					}),
+				)
+				continue
+			}
+
+			// Create requests for each selection ID
+			for (const selectionId of selectionIds) {
+				pnlPromises.push(
+					this.calculateSinglePNL({
+						data: {
+							userId,
+							marketId: market.MARKET_ID,
+							bettingType: market.BETTING_TYPE,
+							providerId: market.PROVIDER_ID,
+							provider: market.PROVIDER,
+							serviceId: market.SERVICE_ID,
+							selectionId,
+						},
+					}),
+				)
+			}
 		}
 		const pnlResults = await Promise.all(pnlPromises)
 		return pnlResults.flat()
 	}
 
 	private async calculateSinglePNL({ data }: { data: ISinglePNL }): Promise<ILivePnlRes[]> {
-		const { userId, marketId, bettingType, providerId, provider = 'BF', serviceId } = data
+		const { userId, marketId, bettingType, providerId, provider = 'BF', serviceId, selectionId } = data
 		if (!marketId || !bettingType) {
 			this.logger.error('Invalid PNL request parameters:', { marketId, bettingType })
 			return []
@@ -395,7 +418,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 		const pnlRequest: ILivePnlReq = {
 			MARKET_ID: marketId,
-			SELECTION_ID: 0,
+			SELECTION_ID: selectionId,
 			BETTING_TYPE: bettingType,
 			PROVIDER_ID: providerId || '0',
 			PROVIDER: provider,
@@ -414,11 +437,19 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 				MARKET_ID: marketId,
 				SERVICE_ID: serviceId,
 				PROVIDER_ID: providerId,
+				SELECTION_ID: selectionId,
 			}))
 		} catch (error) {
 			this.logger.error(`PNL calculation failed for market ${marketId}:`, error)
 			return []
 		}
+	}
+
+	private normalizeSelectionIds(selectionId: number | number[] | undefined): number[] {
+		if (selectionId === undefined || selectionId === null) {
+			return []
+		}
+		return Array.isArray(selectionId) ? selectionId.filter((id) => id !== undefined && id !== null) : [selectionId]
 	}
 
 	private generateFilterData(bets: IBetTickerBet[]): IBetTickerFilterData {
@@ -572,7 +603,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		try {
 			const res = await this.getLivePnl({
 				MARKET_ID: bet.MARKET_ID,
-				SELECTION_ID: 0,
+				SELECTION_ID: bet.BETTING_TYPE === 'LINE' ? bet.SELECTION_ID : 0,
 				BETTING_TYPE: bet.BETTING_TYPE,
 				PROVIDER: bet.PROVIDER,
 				PROVIDER_ID: bet.PROVIDER_ID,
