@@ -33,7 +33,30 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 	constructor(private readonly configService: ConfigService) {
 		this.logger = new Logger('BetTickerService')
-		this.redisClient = new Redis(this.configService.get<string>('REDIS_BE2_URL'))
+
+		this.redisClient = new Redis(this.configService.get<string>('REDIS_BE2_URL'), {
+			maxRetriesPerRequest: 2,
+			lazyConnect: true, // Don't connect immediately
+			connectTimeout: 5000, // 5 second connection timeout
+		})
+
+		// Handle connection events
+		this.redisClient.on('error', (error) => {
+			this.logger.error('Redis connection error:', error.message)
+		})
+
+		this.redisClient.on('end', () => {
+			this.logger.error('Redis connection ended. Application will shutdown.')
+			process.exit(1) // Quit the app
+		})
+
+		this.redisClient.on('connect', () => {
+			this.logger.log('Redis connected successfully')
+		})
+
+		this.redisClient.on('reconnecting', () => {
+			this.logger.warn('Redis reconnecting...')
+		})
 	}
 
 	private touchActivity() {
