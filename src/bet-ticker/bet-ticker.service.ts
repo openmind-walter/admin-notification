@@ -30,6 +30,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 	private idleCheckInterval: NodeJS.Timeout
 	private lastActivityTime = Date.now()
 	private redisClient: Redis
+	private redisErrorCount = 0
 
 	constructor(private readonly configService: ConfigService) {
 		this.logger = new Logger('BetTickerService')
@@ -42,9 +43,13 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 		// Handle connection events
 		this.redisClient.on('error', (error) => {
-			this.logger.error('Redis connection error:', error.message)
-			this.logger.error('Application will shutdown due to Redis failure')
-			process.exit(1) // Exit on any Redis error
+			this.redisErrorCount++
+			this.logger.error(`Redis connection error ${this.redisErrorCount}/3:`, error.message)
+
+			if (this.redisErrorCount >= 3) {
+				this.logger.error('Max Redis connection errors reached. Application will shutdown.')
+				process.exit(1)
+			}
 		})
 
 		this.redisClient.on('end', () => {
@@ -54,6 +59,7 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 
 		this.redisClient.on('connect', () => {
 			this.logger.log('Redis connected successfully')
+			this.redisErrorCount = 0 // Reset error count on successful connection
 		})
 
 		this.redisClient.on('reconnecting', () => {
