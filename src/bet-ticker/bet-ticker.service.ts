@@ -43,6 +43,8 @@ export class BetTickerService implements OnModuleInit, OnModuleDestroy {
 		// Handle connection events
 		this.redisClient.on('error', (error) => {
 			this.logger.error('Redis connection error:', error.message)
+			this.logger.error('Application will shutdown due to Redis failure')
+			process.exit(1) // Exit on any Redis error
 		})
 
 		this.redisClient.on('end', () => {
